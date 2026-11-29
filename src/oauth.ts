@@ -190,6 +190,22 @@ export function unauthorized(url: URL, description: string, invalidToken = false
   });
 }
 
+/**
+ * The 403 for a `/mcp` call that needs a scope the connection wasn't granted: the step-up challenge.
+ *
+ * `error="insufficient_scope"` with `scope` tells the client which scopes to ask for when it runs authorization again
+ * (RFC 6750 §3.1, MCP authorization "Scope Challenge Handling"). `scope` lists every scope the call needs, not only the
+ * missing one, so a client that re-authorizes with exactly that list keeps what it already had.
+ *
+ * @param id - The JSON-RPC id of the refused request, echoed back in the error.
+ * @param needed - The scopes the call needs.
+ */
+export function insufficientScope(url: URL, id: string | number, needed: string[], description: string): Response {
+  return json({ jsonrpc: '2.0', id, error: { code: -32001, message: description } }, 403, {
+    'www-authenticate': `Bearer realm="mcp", error="insufficient_scope", scope="${needed.join(' ')}", resource_metadata="${url.origin}/.well-known/oauth-protected-resource"`,
+  });
+}
+
 // ---------------------------------------------------------------- registration
 
 const isLoopback = (u: URL) => u.protocol === 'http:' && LOOPBACK_HOSTS.includes(u.hostname);

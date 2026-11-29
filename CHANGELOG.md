@@ -5,6 +5,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A read-only connection that calls a write tool now gets HTTP 403 with a `WWW-Authenticate` step-up challenge
+  (`error="insufficient_scope"`, `scope="read write"`) instead of a tool error, so the client can ask for
+  the `write` scope without the person reconnecting by hand. The tool still doesn't run, and the refusal is still in
+  the audit trail. Inside a batch the refusal stays a tool error.
+
 ## [0.1.0] - 2026-10-19
 
 First public release.

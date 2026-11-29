@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { connect, mcp, post, setup, toolNames } from './helpers.ts';
+import { ORIGIN, connect, mcp, post, setup, toolNames } from './helpers.ts';
 
 describe('JSON-RPC over Streamable HTTP', () => {
   it('initializes with the client protocol version when supported', async () => {
@@ -113,7 +113,7 @@ describe('who sees which tools', () => {
     assert.ok((await toolNames(k, '/mcp', t.access_token)).includes('audit_log'));
   });
 
-  it('explains a refused write on a read-only connection', async () => {
+  it('answers a write tool on a read-only connection with a 403 step-up challenge, without running it', async () => {
     const k = setup();
     const t = await connect(k, { write: false });
     const r = await mcp(
@@ -123,8 +123,81 @@ describe('who sees which tools', () => {
       { name: 'create_note', arguments: { title: 'x', body: 'y' } },
       t.access_token,
     );
-    assert.equal(r.body.result.isError, true);
-    assert.match(r.body.result.content[0].text, /read-only/);
+    assert.equal(r.status, 403);
+    assert.equal(
+      r.headers.get('www-authenticate'),
+      `Bearer realm="mcp", error="insufficient_scope", scope="read write", resource_metadata="${ORIGIN}/.well-known/oauth-protected-resource"`,
+    );
+    assert.match(r.headers.get('access-control-expose-headers') ?? '', /www-authenticate/);
+    const body = JSON.parse(r.body as string);
+    assert.equal(body.jsonrpc, '2.0');
+    assert.equal(typeof body.id, 'number');
+    assert.match(body.error.message, /read-only/);
+    assert.equal(k.rows('SELECT * FROM notes WHERE owner_id IS NOT NULL').length, 0, 'the tool did not run');
+    const [call] = k.rows('SELECT tool, user_id, ok, error FROM tool_calls');
+    assert.equal(call.tool, 'create_note');
+    assert.equal(call.ok, 0);
+    assert.notEqual(call.user_id, null);
+    assert.match(String(call.error), /read-only/);
+  });
+
+  it('still runs read tools on a read-only connection', async () => {
+    const k = setup();
+    const t = await connect(k, { write: false });
+    const r = await mcp(k, '/mcp', 'tools/call', { name: 'search_notes', arguments: { query: 'x' } }, t.access_token);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('www-authenticate'), null);
+    assert.ok(Array.isArray(r.body.result.structuredContent.notes));
+    assert.equal(k.rows('SELECT ok FROM tool_calls')[0].ok, 1);
+  });
+
+  it('lets a connection with the write scope call the same write tool as before', async () => {
+    const k = setup();
+    const t = await connect(k, { write: true });
+    const r = await mcp(
+      k,
+      '/mcp',
+      'tools/call',
+      { name: 'create_note', arguments: { title: 'x', body: 'y' } },
+      t.access_token,
+    );
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('www-authenticate'), null);
+    assert.equal(r.body.result.structuredContent.saved, true);
+    assert.equal(k.rows('SELECT * FROM notes WHERE owner_id IS NOT NULL').length, 1);
+    assert.equal(k.rows('SELECT ok FROM tool_calls')[0].ok, 1);
+  });
+
+  it('gives no step-up challenge when the write scope would not help', async () => {
+    const k = setup();
+    const t = await connect(k, { write: false });
+    const r = await mcp(k, '/mcp', 'tools/call', { name: 'audit_log', arguments: {} }, t.access_token);
+    assert.equal(r.status, 200);
+    assert.equal(r.headers.get('www-authenticate'), null);
+    assert.match(r.body.result.content[0].text, /isn’t available/);
+  });
+
+  it('keeps a refused write inside a batch as a tool error, without running it', async () => {
+    const k = setup();
+    const t = await connect(k, { write: false });
+    const res = await post(
+      k,
+      [
+        { jsonrpc: '2.0', id: 1, method: 'ping' },
+        {
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: { name: 'create_note', arguments: { title: 'x', body: 'y' } },
+        },
+      ],
+      { authorization: `Bearer ${t.access_token}`, 'mcp-protocol-version': '2025-03-26' },
+      '/mcp',
+    );
+    assert.equal(res.status, 200);
+    const out = (await res.json()) as any[];
+    assert.equal(out[1].result.isError, true);
+    assert.match(out[1].result.content[0].text, /read-only/);
     assert.equal(k.rows('SELECT * FROM notes WHERE owner_id IS NOT NULL').length, 0);
   });
 
