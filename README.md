@@ -329,8 +329,10 @@ export const listInvoices: Tool = {
   accepted only for protocol versions before 2025-06-18, which removed them.
 - Clients connect through dynamic client registration. Client ID Metadata Documents, which MCP 2025-11-25 also
   describes, aren't supported yet.
-- A read-only connection that calls a write tool gets a tool error explaining how to reconnect, not the 403
-  `insufficient_scope` step-up challenge. Write tools are hidden from such connections anyway.
+- A read-only connection that calls a write tool gets HTTP 403 with a `WWW-Authenticate` step-up challenge
+  (`error="insufficient_scope"`, `scope="read write"`), and the tool doesn't run. Inside a batch (protocol
+  versions before 2025-06-18) the refusal is a tool error instead, because one HTTP status can't answer for every
+  message. Write tools are hidden from such connections anyway.
 - Refresh-token reuse ends the connection with no grace period. That's strict rotation (RFC 9700 §4.14.2): a client that
   loses a refresh response has to connect again.
 - `resources` and `prompts` answer with empty lists.
