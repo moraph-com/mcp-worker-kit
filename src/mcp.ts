@@ -22,6 +22,12 @@
  * {@link toolsFor} is the **only** place that decides which tools a caller may use. `tools/list` shows exactly that
  * list, and `tools/call` re-checks against it, so a hidden tool can't be called by guessing its name.
  *
+ * When the only thing standing between a signed-in caller and a tool is the `write` scope (asked {@link toolsFor}
+ * again with `write` added), `tools/call` answers HTTP 403 with a `WWW-Authenticate: Bearer error="insufficient_scope"`
+ * step-up challenge (MCP 2025-11-25 authorization, "Scope Challenge Handling"), so the client can ask the person for
+ * the scope instead of telling them to reconnect by hand. The tool doesn't run. Inside a batch (protocol versions
+ * before 2025-06-18) one HTTP status can't answer for every message, so the refusal stays a tool error there.
+ *
  * ## Audit trail
  *
  * Every `tools/call` writes one `tool_calls` row: who, which tool, whether it worked, how long it took, and for a
@@ -32,7 +38,7 @@
 import { PROTOCOLS, SERVER, instructions } from './config.ts';
 import type { Env } from './env.ts';
 import type { User } from './identity.ts';
-import type { Grant } from './oauth.ts';
+import { insufficientScope, type Grant } from './oauth.ts';
 import { TOOLS } from './tools/index.ts';
 import { ToolError, type Tool, type ToolContext } from './tools/types.ts';
 import { check } from './tools/validate.ts';
@@ -144,6 +150,26 @@ function audit(c: ToolContext, tool: string, error: string | null, started: numb
       .catch((e: unknown) => console.error(JSON.stringify({ msg: 'audit write failed', tool, err: String(e) }))),
   );
 }
+/** A `tools/call` refused for want of a scope: {@link rpc} turns it into the 403 step-up challenge. */
+class StepUp {
+  readonly id: string | number;
+  readonly needed: string[];
+  readonly message: string;
+  constructor(id: string | number, needed: string[], message: string) {
+    this.id = id;
+    this.needed = needed;
+    this.message = message;
+  }
+}
+
+/**
+ * Whether granting `write` would let this caller use `t`. Asks {@link toolsFor} again rather than repeating its rules,
+ * so a write tool hidden for another reason too (a role rule, say) gets the plain refusal, not a step-up that couldn't
+ * help.
+ */
+const needsWrite = (c: ToolContext, t: Tool): boolean =>
+  !!c.user && !c.scopes.has('write') && toolsFor(c.user, new Set([...c.scopes, 'write'])).includes(t);
+
 const toolError = (text: string) => ({ content: [{ type: 'text', text }], isError: true });
 const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -183,9 +209,10 @@ async function call(c: ToolContext, t: Tool, args: Record<string, unknown>) {
  *
  * @param inBatch - The message arrived inside a batch, where `initialize` isn't allowed (MCP 2025-03-26 lifecycle).
  * @returns The response object, or null when nothing should be sent back: for a notification, or for a response
- *   from the client to a server request.
+ *   from the client to a server request. Outside a batch, a call that only the `write` scope would allow returns a
+ *   {@link StepUp} instead.
  */
-async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<object | null> {
+async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<object | StepUp | null> {
   if (!isPlainObject(msg)) return rpcError(null, INVALID_REQUEST, 'Invalid Request');
   // A response from the client (to a request this server never sends): accept it and say nothing (202).
   if (msg.jsonrpc === '2.0' && msg.method === undefined && 'id' in msg && ('result' in msg || 'error' in msg))
@@ -226,6 +253,7 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
       if (!toolsFor(c.user, c.scopes).includes(t)) {
         const why = refusal(c, t);
         audit(c, t.name, why, Date.now());
+        if (!inBatch && needsWrite(c, t)) return new StepUp(id, [...c.scopes, 'write'].sort(), why);
         return result(id, toolError(why));
       }
       if (params.arguments !== undefined && !isPlainObject(params.arguments))
@@ -307,10 +335,11 @@ export async function rpc(
     // One at a time, in order: a batch is a convenience, not a way to run 20 tools in parallel against D1.
     for (const m of body) {
       const r = await handle(c, m, true);
-      if (r) out.push(r);
+      if (r && !(r instanceof StepUp)) out.push(r); // handle() never steps up inside a batch
     }
     return out.length ? json(out) : accepted();
   }
   const out = await handle(c, body, false);
+  if (out instanceof StepUp) return insufficientScope(url, out.id, out.needed, out.message);
   return out ? json(out) : accepted();
 }
