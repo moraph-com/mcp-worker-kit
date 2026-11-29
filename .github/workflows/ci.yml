@@ -34,3 +34,25 @@ jobs:
       - run: npm test
       - name: Bundle the Worker
         run: npx wrangler deploy --dry-run --outdir dist
+
+  # No AI credit in history: main is never rewritten, so stop co-author trailers before they merge.
+  commit-messages:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Reject AI co-author and "Generated with" lines
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          pattern='^(Co-Authored-By: *(Claude|Codex|Copilot|Gemini|ChatGPT|Cursor)|.*Generated with \[?(Claude|Codex))'
+          bad=$(git log --format='%h %B' "$BASE_SHA..$HEAD_SHA" | grep -iE "$pattern" || true)
+          if [ -n "$bad" ]; then
+            echo "::error::Commit messages carry AI credit lines; reword the commits before merging:"
+            echo "$bad"
+            exit 1
+          fi
