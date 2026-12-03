@@ -12,6 +12,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
   the `write` scope without the person reconnecting by hand. The tool still doesn't run, and the refusal is still in
   the audit trail. Inside a batch the refusal stays a tool error.
 
+### Fixed
+
+- Text arguments are cut to their limit by Unicode character, as the argument checker counts them, not by
+  UTF-16 unit. A note title full of emoji is no longer saved at half length ending in a broken character.
+
 ## [0.1.0] - 2026-10-19
 
 First public release.
