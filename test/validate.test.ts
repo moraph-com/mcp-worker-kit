@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { str } from '../src/tools/types.ts';
 import { check, type Schema } from '../src/tools/validate.ts';
 import { network, safeNext } from '../src/util.ts';
 
@@ -78,4 +79,23 @@ describe('safeNext (post-sign-in redirect)', () => {
   for (const bad of ['//evil.example', '/\\evil.example', '/\t/evil.example', 'https://evil.example', '', 42])
     it(`refuses ${JSON.stringify(bad)}`, () => assert.equal(safeNext(bad), '/'));
   it('keeps a path on this site', () => assert.equal(safeNext('/oauth/continue?req=1'), '/oauth/continue?req=1'));
+});
+
+describe('str (string arguments)', () => {
+  it('keeps a title the checker allowed whole, counting code points', () => {
+    const title = 'a' + '\u{1F600}'.repeat(119);
+    assert.equal(check(title, { type: 'string', maxLength: 120 }), null);
+    assert.equal(str(title, 120), title);
+  });
+
+  it('cuts by code points, never leaving a lone surrogate', () => {
+    const out = str('a' + '\u{1F600}'.repeat(200), 120);
+    assert.equal([...out].length, 120);
+    assert.ok(!/[\uD800-\uDBFF]$/.test(out));
+  });
+
+  it('trims, and turns anything else into an empty string', () => {
+    assert.equal(str('  hi  '), 'hi');
+    assert.equal(str(42), '');
+  });
 });

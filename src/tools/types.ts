@@ -85,8 +85,17 @@ export const fail = (msg: string): never => {
   throw new ToolError(msg);
 };
 
-/** A string argument, trimmed and cut to `max` characters. Anything that isn't a string becomes `''`. */
-export const str = (v: unknown, max = 200): string => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+/**
+ * A string argument, trimmed and cut to `max` characters. Anything that isn't a string becomes `''`.
+ *
+ * Characters are Unicode code points, as the argument checker and JSON Schema count them, so an emoji is never cut in
+ * half and the result never ends in a lone surrogate.
+ */
+export const str = (v: unknown, max = 200): string => {
+  if (typeof v !== 'string') return '';
+  const s = v.trim();
+  return s.length <= max ? s : [...s].slice(0, max).join('');
+};
 
 /**
  * A page-size argument: an integer from 1 to `max`, defaulting to `d`. This is a second line of defence: the schema's
