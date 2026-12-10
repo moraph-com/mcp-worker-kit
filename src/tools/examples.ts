@@ -42,11 +42,19 @@ export const EXAMPLE_TOOLS: Tool[] = [
     access: 'public',
     async run(c, args) {
       // At most eight words, so a query can't be turned into an arbitrarily long chain of LIKE clauses.
-      const words = str(args.query, 200).toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+      const words = str(args.query, 200).split(/\s+/).filter(Boolean).slice(0, 8);
+      // SQLite (and so D1, which has no ICU) ignores case in LIKE for ASCII letters only: "É" never matches "é".
+      // So each word is tried twice, folded to lower case and to upper case in JavaScript. "émile" and "Émile" then
+      // both find "Émile Zola" (as ÉMILE), and "ÉCOLE" finds "école" (as école).
       // % and _ in what the person typed are literal characters, not wildcards: escape them, and say which escape
       // character is in use.
-      const like = words.map(() => "(lower(title) LIKE ? ESCAPE '\\' OR lower(body) LIKE ? ESCAPE '\\')").join(' AND ');
-      const binds = words.map((w) => `%${w.replace(/[\\%_]/g, '\\$&')}%`).flatMap((p) => [p, p]);
+      const one = "(title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')";
+      const like = words.map(() => `(${one} OR ${one})`).join(' AND ');
+      const pattern = (w: string) => `%${w.replace(/[\\%_]/g, '\\$&')}%`;
+      const binds = words.flatMap((w) => {
+        const [lo, up] = [pattern(w.toLowerCase()), pattern(w.toUpperCase())];
+        return [lo, lo, up, up];
+      });
       // owner_id = '' never matches a real owner, so an anonymous caller sees public notes only.
       const notes = await all<{ id: string; title: string; body: string; created_at: string; private: number }>(
         c.env,
