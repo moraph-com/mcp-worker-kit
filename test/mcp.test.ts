@@ -380,6 +380,23 @@ describe('argument checking', () => {
     assert.equal(r.body.error.code, -32602);
   });
 
+  // SQLite's LIKE and lower() fold ASCII letters only, so accented capitals need folding both ways.
+  it('finds notes with accented capitals typed in any case', async () => {
+    const k = setup();
+    k.db.sqlite.exec(
+      "INSERT INTO notes (id, title, body, created_at) VALUES ('n-emile', 'Émile Zola', 'Germinal', '2026-01-01'), ('n-ecole', 'Notes', 'ÉCOLE normale', '2026-01-02'), ('n-cafe', 'café', 'x', '2026-01-03')",
+    );
+    const ids = async (query: string) =>
+      (
+        await mcp(k, '/public', 'tools/call', { name: 'search_notes', arguments: { query } })
+      ).body.result.structuredContent.notes
+        .map((n: { id: string }) => n.id)
+        .filter((id: string) => id.startsWith('n-'));
+    for (const q of ['Émile', 'émile', 'ÉMILE', 'émile zola']) assert.deepEqual(await ids(q), ['n-emile'], q);
+    for (const q of ['école', 'École', 'ÉCOLE']) assert.deepEqual(await ids(q), ['n-ecole'], q);
+    for (const q of ['CAFÉ', 'Café']) assert.deepEqual(await ids(q), ['n-cafe'], q);
+  });
+
   // A bare % would match every note if it reached LIKE unescaped.
   it('treats % and _ in a search as plain characters', async () => {
     const k = setup();
