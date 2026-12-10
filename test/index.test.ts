@@ -1,0 +1,62 @@
+/**
+ * @file The Worker's own routes in `src/index.ts`: the info page at `GET /`, `robots.txt`, the CORS preflight every
+ * path answers, and the JSON 404 for anything else.
+ */
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { TOOLS } from '../src/tools/index.ts';
+import { esc } from '../src/util.ts';
+import { setup } from './helpers.ts';
+
+describe('basic routes', () => {
+  it('GET / lists every tool, escaped, with a public cache header', async () => {
+    const k = setup();
+    const res = await k.call('/');
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') ?? '', /^text\/html/);
+    assert.equal(res.headers.get('cache-control'), 'public, max-age=600');
+    const html = await res.text();
+    assert.ok(TOOLS.length > 0);
+    for (const t of TOOLS) {
+      assert.ok(html.includes(`<code>${esc(t.name)}</code>`), `missing tool ${t.name}`);
+      assert.ok(html.includes(esc(t.description)), `missing description of ${t.name}`);
+    }
+    assert.ok(html.includes('http://localhost:8787/mcp'));
+  });
+
+  it('robots.txt is plain text and disallows all but /', async () => {
+    const res = await setup().call('/robots.txt');
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') ?? '', /^text\/plain/);
+    assert.equal(await res.text(), 'User-agent: *\nAllow: /$\nDisallow: /\n');
+  });
+
+  it('OPTIONS answers 204 with CORS headers on /mcp and any other path', async () => {
+    const k = setup();
+    for (const path of ['/mcp', '/public', '/no-such-path']) {
+      const res = await k.call(path, {
+        method: 'OPTIONS',
+        headers: { origin: 'https://assistant.example', 'access-control-request-method': 'POST' },
+      });
+      assert.equal(res.status, 204, path);
+      assert.equal(res.headers.get('access-control-allow-origin'), '*');
+      assert.match(res.headers.get('access-control-allow-methods') ?? '', /POST/);
+      assert.match(res.headers.get('access-control-allow-headers') ?? '', /authorization/);
+      assert.equal(res.headers.get('access-control-max-age'), '86400');
+      assert.equal(await res.text(), '');
+    }
+  });
+
+  it('an unknown path is a JSON 404', async () => {
+    const res = await setup().call('/no-such-path');
+    assert.equal(res.status, 404);
+    assert.match(res.headers.get('content-type') ?? '', /^application\/json/);
+    const body = (await res.json()) as { error: string };
+    assert.match(body.error, /Not found/);
+  });
+
+  it('POST / is not the info page', async () => {
+    const res = await setup().call('/', { method: 'POST' });
+    assert.equal(res.status, 404);
+  });
+});
