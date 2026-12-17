@@ -270,6 +270,7 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
     case 'tools/list':
       return result(id, { tools: toolsFor(c.user, c.scopes).map(listed) });
     case 'tools/call': {
+      if (typeof params.name !== 'string') return rpcError(id, INVALID_PARAMS, 'name must be text.');
       const t = TOOLS.find((x) => x.name === params.name);
       if (!t) return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(params.name).slice(0, 60)}`);
       // Same list as tools/list: knowing a hidden tool's name doesn't get you anywhere.
@@ -290,12 +291,14 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
       return result(id, { prompts: promptsFor(c.user).map(listedPrompt) });
     case 'prompts/get': {
       // A hidden prompt gets the same answer as one that doesn't exist, so its name gives nothing away.
+      if (typeof params.name !== 'string') return rpcError(id, INVALID_PARAMS, 'name must be text.');
       const p = promptsFor(c.user).find((x) => x.name === params.name);
       if (!p) return rpcError(id, INVALID_PARAMS, `Unknown prompt: ${String(params.name).slice(0, 60)}`);
       const given = params.arguments ?? {};
       if (!isPlainObject(given)) return rpcError(id, INVALID_PARAMS, 'arguments must be an object.');
       const declared = p.arguments ?? [];
-      const args: Record<string, string> = {};
+      // No prototype, so a declared argument called `constructor` or `toString` is missing until it's given.
+      const args: Record<string, string> = Object.create(null) as Record<string, string>;
       for (const [k, v] of Object.entries(given)) {
         // Argument names are checked against the prompt's own list, so an unknown name is never echoed back.
         if (!declared.some((a) => a.name === k)) return rpcError(id, INVALID_PARAMS, 'Unknown argument.');
@@ -305,12 +308,19 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
       }
       const missing = declared.find((a) => a.required && !args[a.name]);
       if (missing) return rpcError(id, INVALID_PARAMS, `${missing.name} is required.`);
+      // Recorded like a tool call, under prompt:<name> and never with its arguments: a prompt can read data.
+      const started = Date.now();
       try {
-        return result(id, { description: p.description, messages: await p.get(c, args) });
+        const messages = await p.get(c, args);
+        audit(c, `prompt:${p.name}`, null, started);
+        return result(id, { description: p.description, messages });
       } catch (e) {
-        if (e instanceof ToolError) return rpcError(id, INVALID_PARAMS, e.message);
-        console.error(JSON.stringify({ msg: 'prompt error', prompt: p.name, err: String((e as Error)?.stack || e) }));
-        return rpcError(id, INTERNAL_ERROR, 'Something went wrong building this prompt. Try again shortly.');
+        const message =
+          e instanceof ToolError ? e.message : 'Something went wrong building this prompt. Try again shortly.';
+        if (!(e instanceof ToolError))
+          console.error(JSON.stringify({ msg: 'prompt error', prompt: p.name, err: String((e as Error)?.stack || e) }));
+        audit(c, `prompt:${p.name}`, message, started);
+        return rpcError(id, e instanceof ToolError ? INVALID_PARAMS : INTERNAL_ERROR, message);
       }
     }
     default:

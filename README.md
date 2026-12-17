@@ -352,11 +352,13 @@ export const weeklyReport: Prompt = {
 ```
 
 - Prompts follow the same `access` rules as tools (`promptsFor()` in `src/mcp.ts`). A hidden prompt is answered as if
-  it didn't exist. They change nothing, so there is no `write` flag and no audit row.
-- Every argument arrives as trimmed text of at most 1,000 characters. Undeclared arguments and missing required ones
+  it didn't exist. They change nothing, so there is no `write` flag. Each `prompts/get` is recorded in the audit trail
+  as `prompt:<name>`, never with its arguments, because a prompt can read data.
+- Every argument must be text of at most 1,000 characters, and arrives trimmed. Undeclared arguments and missing required ones
   are refused before `get` runs.
 - The best prompts point the assistant at your tools, which then fetch data under their own rules. A prompt that reads
-  data itself, like `review_my_notes`, must scope every query to `c.user`, exactly like a tool.
+  data itself, like `review_my_notes`, must scope every query to `c.user`, exactly like a tool. Data goes into a message
+  the client treats as the person's own words, so fence it and say it's data, not instructions.
 - Leave `PROMPTS` empty and the server doesn't declare the prompts capability at all.
 
 ### Limits
