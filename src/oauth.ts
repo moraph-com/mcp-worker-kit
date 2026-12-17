@@ -637,20 +637,26 @@ export async function continueAuth(request: Request, env: Env, url: URL, idp: Id
     if (!sameOrigin(request)) return errorPage('This approval didn’t come from this page.', 403);
     const f = await readUrlEncoded(request, MAX_FORM);
     if (!f) return errorPage('That form was too large.', 413);
-    // Single use: the request is gone whatever the decision, so a replayed POST finds nothing.
-    await q(env, 'DELETE FROM oauth_requests WHERE id = ?', r.id).run();
-    if (f.get('decision') !== 'approve')
+    // Single use: the request is gone whatever the decision, so a replayed POST finds nothing. A decline deletes it here;
+    // an approval deletes it in the same batch as the grant and code (below), so a failed write leaves it in place.
+    if (f.get('decision') !== 'approve') {
+      await q(env, 'DELETE FROM oauth_requests WHERE id = ?', r.id).run();
       return back(p.redirect_uri, {
         error: 'access_denied',
         error_description: 'The person declined.',
         state: p.state,
         iss: url.origin,
       });
+    }
     // write is granted only if it was both asked for and ticked. The scope list is never taken from the form itself.
     const scopes = p.scopes.filter((s) => s === 'read' || (s === 'write' && f.get('write') === '1'));
     const grant = randomId(16);
     const code = randomId(32);
-    await env.DB.batch([
+    // (274da983) One transaction: the grant is written only while the request still exists, the code only with that
+    // grant, and the request is deleted last. A failed write rolls all of it back, so the request is still there and
+    // Allow can be pressed again (it used to be deleted first, leaving "expired" for a save that had failed). Two POSTs
+    // at once: the second finds the request gone, writes no grant and no code, and is told it has expired.
+    const results = await env.DB.batch([
       q(
         env,
         `INSERT INTO users (id, name, email, roles) VALUES (?, ?, ?, ?)
@@ -662,15 +668,16 @@ export async function continueAuth(request: Request, env: Env, url: URL, idp: Id
       ),
       q(
         env,
-        'INSERT INTO oauth_grants (id, client_id, user_id, scopes) VALUES (?, ?, ?, ?)',
+        'INSERT INTO oauth_grants (id, client_id, user_id, scopes) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM oauth_requests WHERE id = ?)',
         grant,
         client.id,
         user.id,
         scopes.join(' '),
+        r.id,
       ),
       q(
         env,
-        'INSERT INTO oauth_codes (code_hash, grant_id, client_id, redirect_uri, code_challenge, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO oauth_codes (code_hash, grant_id, client_id, redirect_uri, code_challenge, resource, expires_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM oauth_grants WHERE id = ?)',
         await sha256(code),
         grant,
         client.id,
@@ -678,8 +685,12 @@ export async function continueAuth(request: Request, env: Env, url: URL, idp: Id
         p.code_challenge,
         p.resource,
         sqlTime(Date.now() + CODE_SECONDS * 1000),
+        grant,
       ),
+      q(env, 'DELETE FROM oauth_requests WHERE id = ?', r.id),
     ]);
+    if (!(Number(results[1]?.meta?.changes) > 0))
+      return errorPage('This connection request has expired or was started in another browser.');
     // iss: RFC 9207, so a client talking to several authorization servers can tell which one answered (mix-up defence).
     return back(p.redirect_uri, { code, state: p.state, iss: url.origin });
   }
