@@ -19,6 +19,7 @@ import { providerFor } from './identity.ts';
 import { originAllowed, rpc } from './mcp.ts';
 import * as oauth from './oauth.ts';
 import { PROMPTS } from './prompts/index.ts';
+import { RESOURCE_TEMPLATES, RESOURCES } from './resources/index.ts';
 import { TOOLS } from './tools/index.ts';
 import { SERVER } from './config.ts';
 import { CORS, esc, json, network, page } from './util.ts';
@@ -106,7 +107,7 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 /**
- * `GET /`: what this server is, how to connect, and which tools and prompts exist.
+ * `GET /`: what this server is, how to connect, and which tools, resources and prompts exist.
  *
  * Every tool is listed, including those only some accounts can use. That's deliberate: knowing a tool exists gives
  * nobody access to it (`toolsFor` decides), and people deserve to know what an assistant connected here could do.
@@ -118,6 +119,12 @@ function infoPage(url: URL): Promise<Response> {
   const prompts = PROMPTS.map(
     (p) => `<tr><td><code>${esc(p.name)}</code></td><td>${esc(who(p))}</td><td>${esc(p.description)}</td></tr>`,
   ).join('');
+  const resources = [
+    ...RESOURCES.map((r) => ({ ...r, address: r.uri })),
+    ...RESOURCE_TEMPLATES.map((t) => ({ ...t, address: t.uriTemplate })),
+  ]
+    .map((r) => `<tr><td><code>${esc(r.address)}</code></td><td>${esc(who(r))}</td><td>${esc(r.description)}</td></tr>`)
+    .join('');
   const rows = TOOLS.map(
     (t) =>
       `<tr><td><code>${esc(t.name)}</code></td><td>${esc(who(t))}${t.write ? ', with actions allowed' : ''}</td><td>${esc(t.description)}</td></tr>`,
@@ -130,7 +137,7 @@ function infoPage(url: URL): Promise<Response> {
 <p><strong>Signed in:</strong> add a remote MCP server (custom connector) with the address <code>${esc(o)}/mcp</code>. Your assistant opens a sign-in page and you choose what it may do. Claude Code: <code>claude mcp add --transport http ${esc(SERVER.name)} ${esc(o)}/mcp</code></p>
 <p><strong>Public tools only:</strong> <code>${esc(o)}/public</code></p>
 <h2>Tools</h2><table><thead><tr><th>Tool</th><th>Who</th><th>What</th></tr></thead><tbody>${rows}</tbody></table>
-${prompts ? `<h2>Prompts</h2><p>Ready-made requests you can pick in your assistant.</p><table><thead><tr><th>Prompt</th><th>Who</th><th>What</th></tr></thead><tbody>${prompts}</tbody></table>\n` : ''}<h2>Safety</h2><ul><li>Sign-in uses your existing account. Nothing here asks for a password.</li>
+${resources ? `<h2>Resources</h2><p>Information your assistant can read by its address.</p><table><thead><tr><th>Address</th><th>Who</th><th>What</th></tr></thead><tbody>${resources}</tbody></table>\n` : ''}${prompts ? `<h2>Prompts</h2><p>Ready-made requests you can pick in your assistant.</p><table><thead><tr><th>Prompt</th><th>Who</th><th>What</th></tr></thead><tbody>${prompts}</tbody></table>\n` : ''}<h2>Safety</h2><ul><li>Sign-in uses your existing account. Nothing here asks for a password.</li>
 <li>Assistants read, and, only if you allow it, take everyday actions. Approvals, access changes and payments stay on the service’s own site.</li>
 <li>Every tool call is recorded (never its contents). End a connection at any time from your assistant.</li></ul>`,
   ).then((r) => {
