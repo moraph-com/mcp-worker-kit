@@ -567,4 +567,30 @@ describe('optional rate limiter', () => {
     assert.deepEqual(keys, ['2001:db8:1:2::/64'], 'keyed by IPv6 /64, not by address');
     assert.equal((await k.call('/.well-known/oauth-authorization-server')).status, 200, 'metadata is never limited');
   });
+
+  it('limits signed-in /mcp requests per connection, not per network', async () => {
+    const seen: string[] = [];
+    let blocked = '';
+    const RATE_LIMITER = {
+      limit: async ({ key }: { key: string }) => (seen.push(key), { success: key !== blocked }),
+    };
+    const k = setup({ DEV_LOGIN: '1', RATE_LIMITER });
+    const a = await connect(k, { name: 'Alice' });
+    const b = await connect(k, { name: 'Bob' });
+    const [ga, gb] = k
+      .rows('SELECT g.id FROM oauth_grants g JOIN users u ON u.id = g.user_id ORDER BY u.name')
+      .map((r) => `grant:${r.id}`);
+    seen.length = 0;
+    assert.equal((await mcp(k, '/mcp', 'ping', {}, a.access_token)).status, 200);
+    assert.deepEqual(seen, [ga], 'keyed by the connection');
+    blocked = ga;
+    const limited = await mcp(k, '/mcp', 'ping', {}, a.access_token);
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get('retry-after'), '60');
+    assert.equal((await mcp(k, '/mcp', 'ping', {}, b.access_token)).status, 200, 'another connection is unaffected');
+    seen.length = 0;
+    assert.equal((await mcp(k, '/mcp', 'ping')).status, 401, 'no token: refused before the limiter');
+    assert.deepEqual(seen, []);
+    assert.ok(gb);
+  });
 });

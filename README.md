@@ -125,7 +125,7 @@ says. Never set it anywhere else.
 | `ADMIN_EMAILS`                         | `vars`                           | Comma-separated emails with the `admin` role under Access                     |
 | `ALLOWED_ORIGINS`                      | `vars`                           | Browser origins allowed to call `/mcp` and `/public` besides this one, or `*` |
 | `IP_SALT`                              | `wrangler secret put`            | Salt for the per-network keys stored with registrations and sign-in attempts  |
-| `RATE_LIMITER`                         | `ratelimits` in `wrangler.jsonc` | Optional per-network rate limit on the anonymous endpoints (commented out)    |
+| `RATE_LIMITER`                         | `ratelimits` in `wrangler.jsonc` | Optional rate limit: anonymous endpoints per network, `/mcp` per connection   |
 | `DEV_LOGIN`                            | `.dev.vars` only                 | `1` turns on the development sign-in, on localhost only                       |
 | Lifetimes, limits, scopes, server name | `src/config.ts`                  | Access token 1 h, refresh 30 days, connection 30 days max, audit 13 months, … |
 
@@ -242,7 +242,8 @@ sequenceDiagram
 - **Requests are bounded.** Bodies are capped (64 KB for MCP, 16 KB for OAuth, 4 KB for the dev sign-in) and counted in
   bytes as they're read, so an oversized request is never held in memory. Registrations (30 per hour) and pending
   sign-ins (60 per 15 minutes) are limited per network, which means an IPv4 address or an IPv6 /64. The optional
-  `RATE_LIMITER` binding covers every anonymous endpoint.
+  `RATE_LIMITER` binding covers every anonymous endpoint per network, and signed-in `/mcp` requests per connection,
+  so one busy assistant can't slow down others that share its network.
 - **Calls are audited without their contents.** `tool_calls` records refusals and failures with the message the
   assistant saw. For argument errors, which can quote what was typed, it records a fixed message instead. The cron
   job removes rows after 13 months.

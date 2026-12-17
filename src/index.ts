@@ -27,17 +27,25 @@ import { CORS, esc, json, network, page } from './util.ts';
 const ANONYMOUS = new Set(['/public', '/oauth/register', '/oauth/authorize', '/oauth/token', '/oauth/revoke']);
 
 /**
- * Asks the optional Workers Rate Limiting binding whether this network may make another anonymous request.
+ * Asks the optional Workers Rate Limiting binding whether `key` may make another request. Without the binding, this
+ * always says yes. The D1-backed limits on registration and authorization (`oauth.ts`) apply either way.
  *
- * The key is the network (an IPv4 address or an IPv6 /64), not the raw address, for the reason given at
- * `util.network`. Without the binding, this always says yes. The D1-backed limits on registration and authorization
- * (`oauth.ts`) apply either way.
+ * Two kinds of key share the binding's limit:
+ * - An anonymous request is keyed by its network (an IPv4 address or an IPv6 /64), for the reason given at
+ *   `util.network`.
+ * - A signed-in `/mcp` request is keyed by its connection (`grant:<id>`), after authentication. Hosted assistants send
+ *   many people's requests from one network, so a network key would let one busy connection slow everyone down, and
+ *   completions (`completion/complete`) arrive on every keystroke.
  */
-async function withinRateLimit(request: Request, env: Env): Promise<boolean> {
+async function withinRateLimit(env: Env, key: string): Promise<boolean> {
   if (!env.RATE_LIMITER) return true;
-  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
-  return (await env.RATE_LIMITER.limit({ key: network(ip) })).success;
+  return (await env.RATE_LIMITER.limit({ key })).success;
 }
+const networkOf = (request: Request) => network(request.headers.get('cf-connecting-ip') || 'unknown');
+const rateLimited = () =>
+  json({ error: 'rate_limited', error_description: 'Too many requests. Try again in a minute.' }, 429, {
+    'retry-after': '60',
+  });
 
 /** The Worker: `fetch` for HTTP requests, `scheduled` for the daily cron. */
 export default {
@@ -49,10 +57,7 @@ export default {
     // nothing, so answering them early is safe.
     if (request.method === 'OPTIONS')
       return new Response(null, { status: 204, headers: { ...CORS, 'access-control-max-age': '86400' } });
-    if (ANONYMOUS.has(p) && !(await withinRateLimit(request, env)))
-      return json({ error: 'rate_limited', error_description: 'Too many requests. Try again in a minute.' }, 429, {
-        'retry-after': '60',
-      });
+    if (ANONYMOUS.has(p) && !(await withinRateLimit(env, networkOf(request)))) return rateLimited();
 
     if (p === '/robots.txt')
       return new Response('User-agent: *\nAllow: /$\nDisallow: /\n', {
@@ -84,6 +89,7 @@ export default {
         return auth.error === 'missing'
           ? oauth.unauthorized(url, 'Sign in to connect.')
           : oauth.unauthorized(url, 'Your connection has expired or was revoked. Connect again.', true);
+      if (!(await withinRateLimit(env, `grant:${auth.grant.id}`))) return rateLimited();
       return rpc(request, env, ctx, url, auth);
     }
     if (p === '/' && request.method === 'GET') return infoPage(url);
