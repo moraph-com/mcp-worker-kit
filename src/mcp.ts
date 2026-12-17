@@ -136,9 +136,12 @@ async function readResource(c: ToolContext, uri: string): Promise<object> {
   try {
     out = vars ? await (def as ResourceTemplate).read(c, vars) : await (def as Resource).read(c);
   } catch (e) {
-    const message = e instanceof ToolError ? e.message : 'Something went wrong reading this resource. Try again shortly.';
+    const message =
+      e instanceof ToolError ? e.message : 'Something went wrong reading this resource. Try again shortly.';
     if (!(e instanceof ToolError))
-      console.error(JSON.stringify({ msg: 'resource error', resource: def.name, err: String((e as Error)?.stack || e) }));
+      console.error(
+        JSON.stringify({ msg: 'resource error', resource: def.name, err: String((e as Error)?.stack || e) }),
+      );
     audit(c, `resource:${def.name}`, message, started);
     return { error: e instanceof ToolError ? INVALID_PARAMS : INTERNAL_ERROR, message };
   }
@@ -367,7 +370,11 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
         return rpcError(id, INVALID_PARAMS, `uri must be text of at most ${MAX_URI} characters.`);
       const out = (await readResource(c, uri)) as { error?: number; message?: string };
       if (out.error === RESOURCE_NOT_FOUND)
-        return { jsonrpc: '2.0', id, error: { code: RESOURCE_NOT_FOUND, message: 'Resource not found', data: { uri } } };
+        return {
+          jsonrpc: '2.0',
+          id,
+          error: { code: RESOURCE_NOT_FOUND, message: 'Resource not found', data: { uri } },
+        };
       if (out.error) return rpcError(id, out.error, out.message ?? 'Error');
       return result(id, out);
     }

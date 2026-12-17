@@ -9,7 +9,9 @@ import { matchTemplate } from '../src/resources/types.ts';
 import { connect, mcp, setup, type Kit } from './helpers.ts';
 
 const note = (k: Kit, id: string, owner: string | null, title: string) =>
-  k.db.sqlite.prepare('INSERT INTO notes (id, owner_id, title, body) VALUES (?, ?, ?, ?)').run(id, owner, title, `${title} body`);
+  k.db.sqlite
+    .prepare('INSERT INTO notes (id, owner_id, title, body) VALUES (?, ?, ?, ?)')
+    .run(id, owner, title, `${title} body`);
 const read = (k: Kit, uri: unknown, token?: string) =>
   mcp(k, token ? '/mcp' : '/public', 'resources/read', { uri }, token);
 const notFound = (r: Awaited<ReturnType<typeof mcp>>, uri: string) => {
@@ -64,7 +66,10 @@ describe('resources', () => {
     const bob = await connect(k, { name: 'Bob' });
     const aliceId = k.rows("SELECT id FROM users WHERE name = 'Alice'")[0].id as string;
     note(k, 'note_priv1', aliceId, 'Alice private');
-    assert.match((await read(k, 'note://note_priv1', alice.access_token)).body.result.contents[0].text, /Alice private/);
+    assert.match(
+      (await read(k, 'note://note_priv1', alice.access_token)).body.result.contents[0].text,
+      /Alice private/,
+    );
     notFound(await read(k, 'note://note_priv1', bob.access_token), 'note://note_priv1');
     notFound(await read(k, 'note://note_priv1'), 'note://note_priv1');
     notFound(await read(k, 'note://no_such_note', bob.access_token), 'note://no_such_note');
