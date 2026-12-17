@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { RESOURCE_TEMPLATES } from '../src/resources/index.ts';
 import { connect, mcp, setup, type Kit } from './helpers.ts';
 
 const ask = (k: Kit, ref: unknown, argument: unknown, token?: string) =>
@@ -46,8 +47,47 @@ describe('completions', () => {
     assert.deepEqual(anon.body.result.completion.values, ['note_pub']);
     const mine = await ask(k, ref, { name: 'id', value: 'note_' }, alice.access_token);
     assert.deepEqual([...mine.body.result.completion.values].sort(), ['note_alice', 'note_pub']);
-    // % and _ are literal: "note%" matches nothing.
-    assert.deepEqual((await ask(k, ref, { name: 'id', value: 'note%' })).body.result.completion.values, []);
+  });
+
+  it('take % _ and \\ in what was typed literally', async () => {
+    const k = setup();
+    for (const id of ['a_b', 'axb', 'a%b', 'ayb', 'a\\b', 'acb']) note(k, id, null);
+    const ref = { type: 'ref/resource', uri: 'note://{id}' };
+    const typed = async (value: string) => (await ask(k, ref, { name: 'id', value })).body.result.completion.values;
+    assert.deepEqual(await typed('a_'), ['a_b']);
+    assert.deepEqual(await typed('a%'), ['a%b']);
+    assert.deepEqual(await typed('a\\'), ['a\\b']);
+  });
+
+  it('answer a hidden template like a missing one', async () => {
+    const k = setup();
+    const hidden = {
+      name: 'test_private',
+      uriTemplate: 'private://{x}',
+      title: 'Private',
+      description: 'Signed in only.',
+      mimeType: 'text/plain',
+      access: 'signed_in' as const,
+      read: async () => null,
+      complete: { x: async () => ['secret'] },
+    };
+    RESOURCE_TEMPLATES.push(hidden);
+    try {
+      const anon = await ask(k, { type: 'ref/resource', uri: 'private://{x}' }, { name: 'x', value: '' });
+      const missing = await ask(k, { type: 'ref/resource', uri: 'nope://{x}' }, { name: 'x', value: '' });
+      assert.equal(anon.body.error.message, 'Unknown resource template.');
+      assert.equal(missing.body.error.message, 'Unknown resource template.');
+      const { access_token } = await connect(k);
+      const signedIn = await ask(
+        k,
+        { type: 'ref/resource', uri: 'private://{x}' },
+        { name: 'x', value: '' },
+        access_token,
+      );
+      assert.deepEqual(signedIn.body.result.completion.values, ['secret']);
+    } finally {
+      RESOURCE_TEMPLATES.splice(RESOURCE_TEMPLATES.indexOf(hidden), 1);
+    }
   });
 
   it('send at most 100 values and say there are more', async () => {
@@ -70,6 +110,7 @@ describe('completions', () => {
       [{ type: 'ref/other' }, { name: 'x' }],
       [null, { name: 'x' }],
       [{ type: 'ref/prompt', name: 'find_notes' }, { value: 'x' }],
+      [{ type: 'ref/prompt', name: 'find_notes' }, { name: 'topic' }],
       [
         { type: 'ref/prompt', name: 'find_notes' },
         { name: 'topic', value: 'x'.repeat(1001) },
