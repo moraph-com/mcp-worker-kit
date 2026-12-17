@@ -870,3 +870,50 @@ describe('grant clean-up', () => {
     assert.equal(k.rows('SELECT * FROM oauth_clients WHERE id = ?', t.clientId).length, 0);
   });
 });
+
+describe('last_used_at (9dd3023d)', () => {
+  it('is written after a call, and a failed write never fails the call', async () => {
+    const k = setup();
+    const { access_token } = await connect(k);
+    const r = await mcp(k, '/mcp', 'tools/list', {}, access_token);
+    assert.equal(r.status, 200);
+    assert.ok(Array.isArray(r.body.result.tools));
+    assert.ok(k.rows('SELECT last_used_at FROM oauth_grants')[0].last_used_at, 'written in the normal case');
+
+    // D1 refuses the bookkeeping write: the token is good, so the call still gets its normal answer.
+    const k2 = setup();
+    const t2 = await connect(k2);
+    const db = k2.db as any;
+    const prepare = db.prepare.bind(db);
+    db.prepare = (sql: string) => {
+      const st = prepare(sql);
+      if (/UPDATE oauth_grants SET last_used_at/.test(sql)) {
+        const bind = st.bind.bind(st);
+        st.bind = (...a: unknown[]) =>
+          Object.assign(bind(...a), {
+            run: async () => {
+              throw new Error('D1 overloaded');
+            },
+          });
+      }
+      return st;
+    };
+    const err = console.error;
+    const logged: string[] = [];
+    console.error = (m: string) => {
+      logged.push(m);
+    };
+    try {
+      const r2 = await mcp(k2, '/mcp', 'tools/list', {}, t2.access_token);
+      assert.equal(r2.status, 200);
+      assert.ok(Array.isArray(r2.body.result.tools));
+    } finally {
+      console.error = err;
+    }
+    assert.ok(
+      logged.some((m) => m.includes('last_used_at write failed')),
+      'the failure is logged',
+    );
+    assert.equal(k2.rows('SELECT last_used_at FROM oauth_grants')[0].last_used_at, null);
+  });
+});
