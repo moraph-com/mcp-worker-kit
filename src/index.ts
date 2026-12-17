@@ -48,53 +48,42 @@ const rateLimited = () =>
     'retry-after': '60',
   });
 
+/** The answer to a request whose handling threw: in the route's own format, never with the exception's text. */
+const SORRY = 'Something went wrong. Try again shortly.';
+const OAUTH_JSON = new Set(['/oauth/token', '/oauth/register', '/oauth/revoke']);
+async function failure(p: string): Promise<Response> {
+  if (p === '/mcp' || p === '/public')
+    return json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: SORRY } }, 500);
+  // RFC 6749 §5.2 shape; json() already sends cache-control: no-store.
+  if (OAUTH_JSON.has(p)) return json({ error: 'server_error', error_description: SORRY }, 500);
+  if (p.startsWith('/oauth/') || p.startsWith('/dev/'))
+    return page('Something went wrong', `<h1>Something went wrong</h1><p>${SORRY}</p>`, 500);
+  return json({ error: SORRY }, 500);
+}
+
 /** The Worker: `fetch` for HTTP requests, `scheduled` for the daily cron. */
 export default {
+  /**
+   * Any error thrown while a request is handled (a database call, the rate limiter, a custom tool's access rule, a
+   * client hanging up mid-body) is logged as one JSON line and answered in the route's own format: a JSON-RPC error with
+   * CORS on /mcp and /public, OAuth's `server_error` JSON on the token, register and revoke endpoints, and an error page
+   * on the HTML routes. Without this, Cloudflare answered with its own HTML error page, with no CORS headers.
+   */
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
-    const url = new URL(request.url);
-    const p = url.pathname;
-    const idp = providerFor(env);
-    // CORS preflight for every path, answered before anything else. Preflights carry no credentials and change
-    // nothing, so answering them early is safe.
-    if (request.method === 'OPTIONS')
-      return new Response(null, { status: 204, headers: { ...CORS, 'access-control-max-age': '86400' } });
-    if (ANONYMOUS.has(p) && !(await withinRateLimit(env, networkOf(request)))) return rateLimited();
-
-    if (p === '/robots.txt')
-      return new Response('User-agent: *\nAllow: /$\nDisallow: /\n', {
-        headers: { 'content-type': 'text/plain; charset=utf-8' },
-      });
-    // `/.well-known/oauth-protected-resource/mcp` is RFC 9728 §3.1's path-inserted location for the /mcp resource.
-    // The issuer here has no path, so RFC 8414 only needs the plain authorization-server URL. Some clients derive a
-    // /mcp form from the MCP URL anyway, so that answers too.
-    if (p === '/.well-known/oauth-protected-resource' || p === '/.well-known/oauth-protected-resource/mcp')
-      return oauth.protectedResource(url);
-    if (p === '/.well-known/oauth-authorization-server' || p === '/.well-known/oauth-authorization-server/mcp')
-      return oauth.authServer(url);
-    if (p === '/oauth/register') return oauth.register(request, env);
-    if (p === '/oauth/authorize') return oauth.authorize(request, env, url);
-    if (p === '/oauth/continue') return oauth.continueAuth(request, env, url, idp);
-    if (p === '/oauth/token') return oauth.token(request, env, idp);
-    if (p === '/oauth/revoke') return oauth.revoke(request, env);
-    const own = idp.routes && (await idp.routes(request, env, url));
-    if (own) return own;
-
-    if (p === '/public' || p === '/mcp') {
-      // Checked before authentication, so a page on a disallowed origin learns nothing, not even whether a token is good.
-      if (!originAllowed(request, env, url))
-        return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Origin not allowed.' } }, 403);
-      // Non-POST methods get their 405 from rpc() without needing a token: there is nothing to protect in "no".
-      if (p === '/public' || request.method !== 'POST') return rpc(request, env, ctx, url, null);
-      const auth = await oauth.authenticate(request, env, idp, url, ctx);
-      if ('error' in auth)
-        return auth.error === 'missing'
-          ? oauth.unauthorized(url, 'Sign in to connect.')
-          : oauth.unauthorized(url, 'Your connection has expired or was revoked. Connect again.', true);
-      if (!(await withinRateLimit(env, `grant:${auth.grant.id}`))) return rateLimited();
-      return rpc(request, env, ctx, url, auth);
+    try {
+      return await route(request, env, ctx);
+    } catch (err) {
+      const path = new URL(request.url).pathname;
+      console.error(
+        JSON.stringify({
+          msg: 'unhandled error',
+          method: request.method,
+          path,
+          err: err instanceof Error ? (err.stack ?? err.message) : String(err),
+        }),
+      );
+      return failure(path);
     }
-    if (p === '/' && request.method === 'GET') return infoPage(url);
-    return json({ error: 'Not found. MCP endpoints: /mcp (sign in) and /public.' }, 404);
   },
 
   /**
@@ -105,6 +94,54 @@ export default {
     await oauth.daily(env);
   },
 } satisfies ExportedHandler<Env>;
+
+/** Every route: what `fetch` runs inside its error handler. */
+async function route(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  const url = new URL(request.url);
+  const p = url.pathname;
+  const idp = providerFor(env);
+  // CORS preflight for every path, answered before anything else. Preflights carry no credentials and change
+  // nothing, so answering them early is safe.
+  if (request.method === 'OPTIONS')
+    return new Response(null, { status: 204, headers: { ...CORS, 'access-control-max-age': '86400' } });
+  if (ANONYMOUS.has(p) && !(await withinRateLimit(env, networkOf(request)))) return rateLimited();
+
+  if (p === '/robots.txt')
+    return new Response('User-agent: *\nAllow: /$\nDisallow: /\n', {
+      headers: { 'content-type': 'text/plain; charset=utf-8' },
+    });
+  // `/.well-known/oauth-protected-resource/mcp` is RFC 9728 §3.1's path-inserted location for the /mcp resource.
+  // The issuer here has no path, so RFC 8414 only needs the plain authorization-server URL. Some clients derive a
+  // /mcp form from the MCP URL anyway, so that answers too.
+  if (p === '/.well-known/oauth-protected-resource' || p === '/.well-known/oauth-protected-resource/mcp')
+    return oauth.protectedResource(url);
+  if (p === '/.well-known/oauth-authorization-server' || p === '/.well-known/oauth-authorization-server/mcp')
+    return oauth.authServer(url);
+  if (p === '/oauth/register') return oauth.register(request, env);
+  if (p === '/oauth/authorize') return oauth.authorize(request, env, url);
+  if (p === '/oauth/continue') return oauth.continueAuth(request, env, url, idp);
+  if (p === '/oauth/token') return oauth.token(request, env, idp);
+  if (p === '/oauth/revoke') return oauth.revoke(request, env);
+  const own = idp.routes && (await idp.routes(request, env, url));
+  if (own) return own;
+
+  if (p === '/public' || p === '/mcp') {
+    // Checked before authentication, so a page on a disallowed origin learns nothing, not even whether a token is good.
+    if (!originAllowed(request, env, url))
+      return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Origin not allowed.' } }, 403);
+    // Non-POST methods get their 405 from rpc() without needing a token: there is nothing to protect in "no".
+    if (p === '/public' || request.method !== 'POST') return rpc(request, env, ctx, url, null);
+    const auth = await oauth.authenticate(request, env, idp, url, ctx);
+    if ('error' in auth)
+      return auth.error === 'missing'
+        ? oauth.unauthorized(url, 'Sign in to connect.')
+        : oauth.unauthorized(url, 'Your connection has expired or was revoked. Connect again.', true);
+    if (!(await withinRateLimit(env, `grant:${auth.grant.id}`))) return rateLimited();
+    return rpc(request, env, ctx, url, auth);
+  }
+  if (p === '/' && request.method === 'GET') return infoPage(url);
+  return json({ error: 'Not found. MCP endpoints: /mcp (sign in) and /public.' }, 404);
+}
 
 /**
  * `GET /`: what this server is, how to connect, and which tools, resources and prompts exist.

@@ -452,7 +452,10 @@ describe('approving a connection request', () => {
     k.db.sqlite.exec(
       "CREATE TRIGGER fail_grant BEFORE INSERT ON oauth_grants BEGIN SELECT RAISE(ABORT, 'D1_ERROR: storage busy'); END;",
     );
-    await assert.rejects(approve());
+    // (1e5157e9) The failure is answered with the kit's error page, not thrown out to Cloudflare's.
+    const failed = await approve();
+    assert.equal(failed.status, 500);
+    assert.match(await failed.text(), /Something went wrong/);
     assert.equal(k.rows('SELECT * FROM oauth_requests').length, 1, 'the request is still there');
     assert.equal(k.rows('SELECT * FROM oauth_grants').length, 0);
     k.db.sqlite.exec('DROP TRIGGER fail_grant');

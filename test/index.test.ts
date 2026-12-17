@@ -83,3 +83,88 @@ describe('basic routes', () => {
     assert.equal(res.status, 404);
   });
 });
+
+describe('errors thrown while handling a request', () => {
+  // A database that is down: every query throws, with a message that must never reach the client.
+  const SECRET = 'db exploded: secret detail';
+  function broken() {
+    const k = setup();
+    k.env.DB = {
+      prepare() {
+        throw new Error(SECRET);
+      },
+    } as unknown as D1Database;
+    return k;
+  }
+  const quiet = () => {
+    const original = console.error;
+    const lines: string[] = [];
+    console.error = (...a: unknown[]) => {
+      lines.push(a.map(String).join(' '));
+    };
+    return {
+      lines,
+      restore: () => {
+        console.error = original;
+      },
+    };
+  };
+
+  it("answer in each route's own format, with CORS on /mcp, and never show the error", async () => {
+    const log = quiet();
+    try {
+      const k = broken();
+      const mcp = await k.call('/mcp', {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer mcpat_${'a'.repeat(64)}`,
+          'content-type': 'application/json',
+          accept: 'application/json, text/event-stream',
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+      });
+      assert.equal(mcp.status, 500);
+      assert.equal(mcp.headers.get('access-control-allow-origin'), '*');
+      const rpc = await mcp.text();
+      assert.deepEqual(JSON.parse(rpc), {
+        jsonrpc: '2.0',
+        id: null,
+        error: { code: -32603, message: 'Something went wrong. Try again shortly.' },
+      });
+
+      const token = await k.call('/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: `mcprt_${'b'.repeat(64)}`,
+          client_id: `client_${'c'.repeat(32)}`,
+        }).toString(),
+      });
+      assert.equal(token.status, 500);
+      assert.equal(token.headers.get('cache-control'), 'no-store');
+      const oauthBody = await token.text();
+      assert.equal(JSON.parse(oauthBody).error, 'server_error');
+
+      const page = await k.call(`/oauth/continue?req=${'d'.repeat(32)}`, {
+        headers: { cookie: '__Host-kit_oauthreq=x' },
+      });
+      assert.equal(page.status, 500);
+      assert.match(page.headers.get('content-type') ?? '', /^text\/html/);
+      const html = await page.text();
+      assert.match(html, /Something went wrong/);
+
+      for (const body of [rpc, oauthBody, html])
+        assert.ok(!body.includes(SECRET), 'the error text stays out of the answer');
+      // Each failure is logged once, as JSON, with its path and the error.
+      const logged = log.lines.map((l) => JSON.parse(l) as { msg: string; path: string; err: string });
+      assert.deepEqual(
+        logged.map((l) => l.path),
+        ['/mcp', '/oauth/token', '/oauth/continue'],
+      );
+      assert.ok(logged.every((l) => l.msg === 'unhandled error' && l.err.includes(SECRET)));
+    } finally {
+      log.restore();
+    }
+  });
+});
