@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `npm run smoke -- <url>` checks a deployed server without signing in: the home page, both OAuth metadata documents,
+  `initialize`, the public tools, resources and prompts on `/public`, and the 401 sign-in challenge on `/mcp`. It
+  prints a ✓ or ✗ for each with what was wrong, exits 1 on any failure, and creates nothing.
+
 ### Changed
 
 - When a write tool fails for an unexpected reason, the assistant is told the change may already have been made and to
