@@ -66,6 +66,7 @@ src/tools/           Tool type, argument checking, example tools and the tool li
 src/prompts/         Prompt type, example prompts and the prompt list
 src/resources/       Resource and template types, example resources and the resource lists
 migrations/          D1 schema (0001_init.sql, then 0002_...), with what each column is for
+scripts/             smoke.ts: the post-deploy check behind `npm run smoke`
 test/                node:test suites for OAuth, MCP, identity and validation, plus the in-memory D1 stand-in
 .github/             CI workflow, Dependabot config, issue forms and PR template
 wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate limiter
@@ -101,9 +102,12 @@ npx wrangler d1 create mcp-worker-kit        # put the printed database_id in wr
 npm run db:migrate
 npx wrangler secret put IP_SALT              # any long random string, e.g. from `openssl rand -hex 32`
 npx wrangler deploy
+npm run smoke -- https://mcp-worker-kit.<your-subdomain>.workers.dev   # checks it answers as MCP clients expect
 ```
 
-Your server is now at `https://mcp-worker-kit.<your-subdomain>.workers.dev`, and `/public` works straight away. To let
+Your server is now at `https://mcp-worker-kit.<your-subdomain>.workers.dev`, and `/public` works straight away.
+`npm run smoke` reads the home page, the OAuth metadata, `/public` and the sign-in challenge on `/mcp`, prints a ✓ or ✗
+for each with what was wrong, and exits 1 if any failed. It creates nothing, so it is safe to run against production. To let
 people sign in, set up an identity provider ([below](#plugging-in-your-sign-in)).
 
 Tokens are bound to the host they were issued on. If you add a custom domain, connect assistants through that domain:
