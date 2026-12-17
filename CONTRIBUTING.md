@@ -15,7 +15,8 @@ npm run check      # typecheck, lint, format check and tests: what CI runs
 npm run format     # fix formatting with Prettier
 ```
 
-Node 22.18 or later runs the TypeScript tests directly. No build step is needed.
+Node 22.18 or later runs the TypeScript tests directly. No build step is needed. The README's TypeScript examples are
+type-checked too (`test/readme.test.ts`), so update them when you rename something they use.
 
 ### Dependency updates
 
