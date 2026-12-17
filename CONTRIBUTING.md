@@ -17,6 +17,16 @@ npm run format     # fix formatting with Prettier
 
 Node 22.18 or later runs the TypeScript tests directly. No build step is needed.
 
+### Dependency updates
+
+Dependabot opens grouped pull requests for development dependencies. It skips two kinds of major update on purpose,
+set in `.github/dependabot.yml`:
+
+- **TypeScript 7.** typescript-eslint, which the lint step needs, accepts only TypeScript below 6.1
+  (`npm view typescript-eslint peerDependencies`). When its range includes 7, remove the `typescript` entry from the
+  ignore list and let Dependabot propose the upgrade (#29).
+- **`@types/node` majors.** They follow Node releases, ahead of the oldest Node the kit supports (`engines`).
+
 ## What we look for
 
 - **A test for every behaviour change.** Tests live in `test/` and run against an in-memory D1 stand-in. Security
