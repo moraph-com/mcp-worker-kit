@@ -51,7 +51,8 @@ export const EXAMPLE_TEMPLATES: ResourceTemplate[] = [
       return n ? { text: `# ${n.title}\n\n${n.body}\n\n_Saved ${n.created_at} UTC._\n` } : null;
     },
     complete: {
-      // Ids of notes this caller can read, newest first, that start with what was typed.
+      // Ids of notes this caller can read, newest first, that start with what was typed. % _ and \ are literal. This
+      // scans the notes a caller can read, which is fine for an example; on a large table, add an index that fits.
       async id(c, value) {
         const rows = await all<{ id: string }>(
           c.env,

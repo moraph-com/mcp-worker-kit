@@ -26,4 +26,8 @@ for (const r of [...RESOURCES, ...RESOURCE_TEMPLATES]) {
   uris.add(uri);
   const problem = 'uriTemplate' in r ? templateProblem(r.uriTemplate) : null;
   if (problem) throw new Error(`Template ${r.name} can't be used: ${problem}`);
+  // A completer for a variable the template doesn't have would never run: catch the typo at startup.
+  for (const v of Object.keys(('complete' in r && r.complete) || {}))
+    if ('uriTemplate' in r && !r.uriTemplate.includes(`{${v}}`))
+      throw new Error(`Template ${r.name} completes ${v}, which isn't one of its variables`);
 }
