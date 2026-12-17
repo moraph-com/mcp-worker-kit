@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { PROMPTS } from '../src/prompts/index.ts';
 import { TOOLS } from '../src/tools/index.ts';
 import { esc } from '../src/util.ts';
 import { setup } from './helpers.ts';
@@ -22,6 +23,18 @@ describe('basic routes', () => {
       assert.ok(html.includes(esc(t.description)), `missing description of ${t.name}`);
     }
     assert.ok(html.includes('http://localhost:8787/mcp'));
+  });
+
+  it('GET / lists every prompt with who may use it', async () => {
+    const html = await (await setup().call('/')).text();
+    assert.ok(PROMPTS.length > 0);
+    assert.match(html, /<h2>Prompts<\/h2>/);
+    for (const p of PROMPTS) {
+      assert.ok(html.includes(`<code>${esc(p.name)}</code>`), `missing prompt ${p.name}`);
+      assert.ok(html.includes(esc(p.description)), `missing description of ${p.name}`);
+    }
+    assert.match(html, /<code>find_notes<\/code><\/td><td>Anyone</);
+    assert.match(html, /<code>review_my_notes<\/code><\/td><td>Signed in</);
   });
 
   it('robots.txt is plain text and disallows all but /', async () => {
