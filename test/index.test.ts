@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { PROMPTS } from '../src/prompts/index.ts';
+import { RESOURCE_TEMPLATES, RESOURCES } from '../src/resources/index.ts';
 import { TOOLS } from '../src/tools/index.ts';
 import { esc } from '../src/util.ts';
 import { setup } from './helpers.ts';
@@ -23,6 +24,15 @@ describe('basic routes', () => {
       assert.ok(html.includes(esc(t.description)), `missing description of ${t.name}`);
     }
     assert.ok(html.includes('http://localhost:8787/mcp'));
+  });
+
+  it('GET / lists every resource and template by address, escaped', async () => {
+    const html = await (await setup().call('/')).text();
+    assert.match(html, /<h2>Resources<\/h2>/);
+    for (const r of RESOURCES) assert.ok(html.includes(`<code>${esc(r.uri)}</code>`), `missing ${r.name}`);
+    for (const t of RESOURCE_TEMPLATES)
+      assert.ok(html.includes(`<code>${esc(t.uriTemplate)}</code>`), `missing ${t.name}`);
+    assert.match(html, /<code>note:\/\/\{id\}<\/code><\/td><td>Anyone</);
   });
 
   it('GET / lists every prompt with who may use it', async () => {
