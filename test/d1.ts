@@ -77,8 +77,9 @@ export function createD1(opts: { latency?: boolean } = {}) {
       db.exec('BEGIN');
       try {
         const out = stmts.map((s) => {
-          s.runSync();
-          return { success: true, results: [], meta: {} };
+          const r = s.runSync() as { changes?: number | bigint };
+          // (66e6e847) as D1's batch: each statement's changes, so a caller can tell a conditional write from none
+          return { success: true, results: [], meta: { changes: Number(r?.changes ?? 0) } };
         });
         db.exec('COMMIT');
         return out;
