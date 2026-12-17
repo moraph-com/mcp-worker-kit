@@ -10,6 +10,7 @@
  * or your own rule. A prompt that reads data, as `review_my_notes` does, must scope every query to `c.user`, exactly
  * like a tool.
  */
+import type { Completer } from '../completions.ts';
 import type { User } from '../identity.ts';
 import type { ToolContext } from '../tools/types.ts';
 
@@ -18,6 +19,8 @@ export interface PromptArgument {
   name: string;
   description?: string;
   required?: boolean;
+  /** Suggestions while the person types (`completion/complete`). Stays on the server. */
+  complete?: Completer;
 }
 
 /** One message of the conversation a prompt starts. Text only here; MCP also allows images, audio and resources. */

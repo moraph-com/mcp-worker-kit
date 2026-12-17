@@ -9,6 +9,7 @@
  *   person's own words, so they're fenced and introduced as data: text saved from a web page or an email could
  *   otherwise read as an instruction from the person.
  */
+import { fromList } from '../completions.ts';
 import { all } from '../util.ts';
 import type { Prompt } from './types.ts';
 import { userText } from './types.ts';
@@ -37,7 +38,13 @@ export const EXAMPLE_PROMPTS: Prompt[] = [
     name: 'review_my_notes',
     title: 'Review my recent notes',
     description: 'Your ten newest notes, with a request to summarise them and suggest what to follow up.',
-    arguments: [{ name: 'focus', description: 'Optional: what to pay most attention to.' }],
+    arguments: [
+      {
+        name: 'focus',
+        description: 'Optional: what to pay most attention to.',
+        complete: fromList(['deadlines', 'decisions', 'open questions', 'people to follow up with']),
+      },
+    ],
     access: 'signed_in',
     async get(c, args) {
       const notes = await all<{ title: string; body: string; created_at: string }>(
