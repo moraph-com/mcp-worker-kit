@@ -39,6 +39,7 @@ import { PROTOCOLS, SERVER, instructions } from './config.ts';
 import type { Env } from './env.ts';
 import type { User } from './identity.ts';
 import { insufficientScope, type Grant } from './oauth.ts';
+import { MAX_COMPLETION_INPUT, MAX_COMPLETIONS, type Completer } from './completions.ts';
 import { PROMPTS } from './prompts/index.ts';
 import { MAX_PROMPT_ARGUMENT, type Prompt } from './prompts/types.ts';
 import { RESOURCE_TEMPLATES, RESOURCES } from './resources/index.ts';
@@ -211,7 +212,7 @@ const listedPrompt = (p: Prompt) => ({
   name: p.name,
   title: p.title,
   description: p.description,
-  arguments: p.arguments ?? [],
+  arguments: (p.arguments ?? []).map(({ name, description, required }) => ({ name, description, required })),
 });
 type Id = string | number | null;
 const rpcError = (id: Id, code: number, message: string) => ({ jsonrpc: '2.0', id, error: { code, message } });
@@ -340,6 +341,7 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
         capabilities: {
           tools: { listChanged: false },
           ...(PROMPTS.length ? { prompts: { listChanged: false } } : {}),
+          completions: {},
           ...(RESOURCES.length || RESOURCE_TEMPLATES.length
             ? { resources: { subscribe: false, listChanged: false } }
             : {}),
@@ -371,6 +373,8 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
       return result(id, { resources: resourcesFor(c.user).resources.map(listedResource) });
     case 'resources/templates/list':
       return result(id, { resourceTemplates: resourcesFor(c.user).templates.map(listedTemplate) });
+    case 'completion/complete':
+      return complete(c, id, params);
     case 'resources/read': {
       const uri = params.uri;
       if (typeof uri !== 'string' || !uri || uri.length > MAX_URI)
@@ -424,6 +428,54 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
     default:
       return rpcError(id, METHOD_NOT_FOUND, `Method not found: ${method.slice(0, 60)}`);
   }
+}
+
+/**
+ * `completion/complete`: suggestions for one argument of a prompt, or one variable of a resource template, that this
+ * caller may see. A hidden prompt or template gets the same answer as a missing one. An argument with no completer
+ * gets an empty list, as the spec allows.
+ */
+async function complete(c: ToolContext, id: string | number, params: Record<string, unknown>): Promise<object> {
+  const ref = params.ref,
+    argument = params.argument,
+    context = params.context;
+  if (!isPlainObject(ref) || !isPlainObject(argument) || typeof argument.name !== 'string')
+    return rpcError(id, INVALID_PARAMS, 'ref and argument.name are required.');
+  const value = typeof argument.value === 'string' ? argument.value : '';
+  if ([...value].length > MAX_COMPLETION_INPUT)
+    return rpcError(id, INVALID_PARAMS, `argument.value must be at most ${MAX_COMPLETION_INPUT} characters.`);
+  const given = isPlainObject(context) && isPlainObject(context.arguments) ? context.arguments : {};
+  const filled = Object.create(null) as Record<string, string>;
+  for (const [k, v] of Object.entries(given)) if (typeof v === 'string') filled[k] = v.slice(0, MAX_COMPLETION_INPUT);
+
+  let completer: Completer | undefined;
+  if (ref.type === 'ref/prompt') {
+    const p = typeof ref.name === 'string' ? promptsFor(c.user).find((x) => x.name === ref.name) : undefined;
+    if (!p) return rpcError(id, INVALID_PARAMS, 'Unknown prompt.');
+    completer = p.arguments?.find((a) => a.name === argument.name)?.complete;
+  } else if (ref.type === 'ref/resource') {
+    const t =
+      typeof ref.uri === 'string' ? resourcesFor(c.user).templates.find((x) => x.uriTemplate === ref.uri) : undefined;
+    if (!t) return rpcError(id, INVALID_PARAMS, 'Unknown resource template.');
+    completer = t.complete && Object.hasOwn(t.complete, argument.name) ? t.complete[argument.name] : undefined;
+  } else return rpcError(id, INVALID_PARAMS, 'ref.type must be ref/prompt or ref/resource.');
+
+  let values: string[] = [];
+  if (completer) {
+    try {
+      values = (await completer(c, value, filled)).filter((v): v is string => typeof v === 'string');
+    } catch (e) {
+      console.error(JSON.stringify({ msg: 'completion error', err: String((e as Error)?.stack || e) }));
+      return rpcError(id, INTERNAL_ERROR, 'Something went wrong suggesting values. Try again shortly.');
+    }
+  }
+  return result(id, {
+    completion: {
+      values: values.slice(0, MAX_COMPLETIONS),
+      // A completer may stop looking after one more than fits (as note ids do), so a cut-short list has no total.
+      ...(values.length > MAX_COMPLETIONS ? { hasMore: true } : { total: values.length, hasMore: false }),
+    },
+  });
 }
 
 const accepted = () => new Response(null, { status: 202, headers: CORS });

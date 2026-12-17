@@ -9,7 +9,7 @@
  *   public note and a signed-in person can also read their own. Someone else's private note is "not found".
  */
 import { SERVER } from '../config.ts';
-import { one } from '../util.ts';
+import { all, one } from '../util.ts';
 import type { Resource, ResourceTemplate } from './types.ts';
 
 export const EXAMPLE_RESOURCES: Resource[] = [
@@ -49,6 +49,19 @@ export const EXAMPLE_TEMPLATES: ResourceTemplate[] = [
         c.user?.id ?? '',
       );
       return n ? { text: `# ${n.title}\n\n${n.body}\n\n_Saved ${n.created_at} UTC._\n` } : null;
+    },
+    complete: {
+      // Ids of notes this caller can read, newest first, that start with what was typed.
+      async id(c, value) {
+        const rows = await all<{ id: string }>(
+          c.env,
+          `SELECT id FROM notes WHERE (owner_id IS NULL OR owner_id = ?) AND id LIKE ? ESCAPE '\\'
+           ORDER BY created_at DESC, id LIMIT 101`,
+          c.user?.id ?? '',
+          `${value.replace(/[\\%_]/g, '\\$&')}%`,
+        );
+        return rows.map((r) => r.id);
+      },
     },
   },
 ];

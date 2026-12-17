@@ -16,6 +16,7 @@
  * `access` works as it does for tools and prompts. A resource or template that reads data must scope every query to
  * `c.user`. Reads are recorded in the audit trail like tool calls, under `resource:<name>`, never with the URI.
  */
+import type { Completer } from '../completions.ts';
 import type { User } from '../identity.ts';
 import type { ToolContext } from '../tools/types.ts';
 
@@ -52,6 +53,8 @@ export interface ResourceTemplate extends Common {
    *   as for a URI that matches nothing, so a hidden resource can't be told from a missing one.
    */
   read(c: ToolContext, vars: Record<string, string>): Promise<ResourceText | null>;
+  /** Suggestions for each variable while the person types (`completion/complete`), by variable name. */
+  complete?: Record<string, Completer>;
 }
 
 /**

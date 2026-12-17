@@ -363,6 +363,9 @@ export const weeklyReport: Prompt = {
 - The best prompts point the assistant at your tools, which then fetch data under their own rules. A prompt that reads
   data itself, like `review_my_notes`, must scope every query to `c.user`, exactly like a tool. Data goes into a message
   the client treats as the person's own words, so fence it and say it's data, not instructions.
+- Give an argument a `complete` function and assistants suggest values while the person types
+  (`completion/complete`). `fromList([...])` in `src/completions.ts` covers a fixed list. Completions run on every
+  keystroke, so they aren't recorded in the audit trail: suggest only what the caller could read anyway.
 - Leave `PROMPTS` empty and the server doesn't declare the prompts capability at all.
 
 ### Adding resources
@@ -398,6 +401,8 @@ export const invoice: ResourceTemplate = {
 - A resource the caller may not read, and one that `read` returns null for, both answer `-32002 Resource not found`, so
   a hidden resource can't be told from a missing one.
 - Each read and each refusal is recorded in the audit trail as `resource:<name>`, never with its URI.
+- `complete: { variable: async (c, typed) => [...] }` suggests values for a template variable, as `note://{id}` does
+  with the ids of notes the caller can read.
 - Leave both lists empty and the server doesn't declare the resources capability at all.
 
 ### Limits
@@ -418,8 +423,7 @@ export const invoice: ResourceTemplate = {
   message. Write tools are hidden from such connections anyway.
 - Refresh-token reuse ends the connection with no grace period. That's strict rotation (RFC 9700 §4.14.2): a client that
   loses a refresh response has to connect again.
-- Prompts and resources are text only (no images, audio or binary contents), resources can't be subscribed to, and
-  prompt arguments and template variables have no completions.
+- Prompts and resources are text only (no images, audio or binary contents), and resources can't be subscribed to.
 - Registration is open to any client (that's how MCP clients connect), so the per-network limits are the main protection.
   Hosted assistants register from their providers' servers, so many of your users can share one "network". Raise
   `REGISTRATIONS_PER_HOUR` for a large rollout. Turn on `RATE_LIMITER`, or put Cloudflare WAF rate limiting in front, if

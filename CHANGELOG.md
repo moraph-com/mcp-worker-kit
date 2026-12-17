@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Argument completions (MCP `completion/complete`): suggestions for prompt arguments and resource template variables
+  while the person types, for prompts and templates the caller can see, at most 100 at a time. Examples: the `focus`
+  argument of `review_my_notes` and the `id` of `note://{id}` (only notes the caller can read).
+
 ## [0.2.0] - 2026-12-18
 
 Every MCP 2025-11-25 server feature a stateless server can offer: prompts and resources join tools, and assistants can
