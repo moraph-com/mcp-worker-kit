@@ -13,7 +13,9 @@ A remote MCP server on Cloudflare Workers: OAuth 2.1 with PKCE, read/write conse
 
 A remote [Model Context Protocol](https://modelcontextprotocol.io) server on Cloudflare Workers, with OAuth 2.1 sign-in,
 permission tiers and an audit trail. Connect Claude, ChatGPT, Cursor or any MCP client to your data. The assistant acts
-as the person using it and never goes further than that person may.
+as the person using it and never goes further than that person may. It serves every MCP feature a stateless server
+can: tools, prompts, resources and argument completions, each with the same access rules and recorded in the audit
+trail (completions aside).
 
 Extracted from the MCP server behind [mcp.moraph.com](https://mcp.moraph.com), with Moraph's own tools, accounts and
 data taken out.
