@@ -18,7 +18,7 @@ as the person using it and never goes further than that person may.
 Extracted from the MCP server behind [mcp.moraph.com](https://mcp.moraph.com), with Moraph's own tools, accounts and
 data taken out.
 
-It is for teams that want to connect AI assistants (Claude, ChatGPT, Cursor or any MCP client) to their own data behind their existing sign-in. It is a starting point you deploy to your own Cloudflare account, not a hosted service. The current release is [v0.2.0](https://github.com/moraph-com/mcp-worker-kit/releases/tag/v0.2.0) (2026-12-18); see [CHANGELOG.md](CHANGELOG.md).
+It is for teams that want to connect AI assistants (Claude, ChatGPT, Cursor or any MCP client) to their own data behind their existing sign-in. It is a starting point you deploy to your own Cloudflare account, not a hosted service. The current release is [v0.3.0](https://github.com/moraph-com/mcp-worker-kit/releases/tag/v0.3.0) (2026-12-18); see [CHANGELOG.md](CHANGELOG.md).
 
 The kit is published by Fusion Center Labs, the open-source work of the [Moraph Fusion Center](https://www.moraph.com/fusioncenter), Moraph's engineering unit.
 
