@@ -1091,6 +1091,7 @@ export async function authenticate(
   env: Env,
   idp: IdentityProvider,
   url: URL,
+  ctx: ExecutionContext,
 ): Promise<Caller | { error: 'missing' | 'invalid_token' }> {
   const h = request.headers.get('authorization');
   if (!h) return { error: 'missing' };
@@ -1107,9 +1108,17 @@ export async function authenticate(
   if (!row || row.expires_at <= sqlTime(Date.now()) || grantEnds(row) <= Date.now()) return { error: 'invalid_token' };
   const user = await resolveUser(row.user_id, env, idp);
   if (!user) return { error: 'invalid_token' };
-  // Write last_used_at at most every five minutes, so a busy assistant doesn't turn every read into a D1 write.
+  // Write last_used_at at most every five minutes, so a busy assistant doesn't turn every read into a D1 write. It is
+  // bookkeeping (my_connections shows it), so it runs after the answer, as audit() in mcp.ts does: a failed write (D1
+  // overloaded, a read-only replica) is logged and never fails the person's call, whose token is good (9dd3023d).
   if (!row.last_used_at || row.last_used_at < sqlTime(Date.now() - 300e3))
-    await q(env, "UPDATE oauth_grants SET last_used_at = datetime('now') WHERE id = ?", row.id).run();
+    ctx.waitUntil(
+      q(env, "UPDATE oauth_grants SET last_used_at = datetime('now') WHERE id = ?", row.id)
+        .run()
+        .catch((e: unknown) =>
+          console.error(JSON.stringify({ msg: 'last_used_at write failed', grant: row.id, err: String(e) })),
+        ),
+    );
   const grant: Grant = {
     id: row.id,
     client_id: row.client_id,

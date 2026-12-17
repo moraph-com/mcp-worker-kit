@@ -85,7 +85,7 @@ export default {
         return json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Origin not allowed.' } }, 403);
       // Non-POST methods get their 405 from rpc() without needing a token: there is nothing to protect in "no".
       if (p === '/public' || request.method !== 'POST') return rpc(request, env, ctx, url, null);
-      const auth = await oauth.authenticate(request, env, idp, url);
+      const auth = await oauth.authenticate(request, env, idp, url, ctx);
       if ('error' in auth)
         return auth.error === 'missing'
           ? oauth.unauthorized(url, 'Sign in to connect.')
