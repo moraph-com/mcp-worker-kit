@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-18
+
+A post-deploy smoke check, filters on the audit log, and steadier behaviour when the database or the server fails. No
+new migration.
+
 ### Added
 
 - `audit_log` (admins) filters by `kind` (`tool`, `prompt` or `resource`) and `failed_only`, so a reviewer can list
@@ -21,6 +26,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A database hiccup while refreshing a token, or exchanging a code, no longer ends the person's connection. The token
+  is claimed and the new pair written in one transaction, so a failure rolls back and the client's retry works instead
+  of being taken for theft (#56).
+- A failed write of a connection's "last used" time no longer fails the `/mcp` request; it is recorded after the
+  answer and logged if it fails (#62).
+- An unexpected error while handling a request answers in that route's own format (JSON-RPC on `/mcp` and `/public`,
+  an OAuth error on the token, registration and revocation endpoints, the error page elsewhere), with CORS headers and
+  one log line, instead of Cloudflare's HTML error page (#63).
 - Approving a connection request saves the grant and code and ends the request in one transaction. A failed save no
   longer leaves the person an "expired" page with no way to press Allow again, and two Allow presses at the same moment
   can no longer issue two codes for one request (#57).
@@ -116,7 +129,8 @@ First public release.
 - Tooling: TypeScript type checks, ESLint (typescript-eslint, type-aware), Prettier, `node:test` suite against an
   in-memory D1, CI on Node 22 and 24 with SHA-pinned actions, Dependabot, issue and PR templates, Code of Conduct.
 
-[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/moraph-com/mcp-worker-kit/releases/tag/v0.1.0
