@@ -41,6 +41,8 @@ import type { User } from './identity.ts';
 import { insufficientScope, type Grant } from './oauth.ts';
 import { PROMPTS } from './prompts/index.ts';
 import { MAX_PROMPT_ARGUMENT, type Prompt } from './prompts/types.ts';
+import { RESOURCE_TEMPLATES, RESOURCES } from './resources/index.ts';
+import { matchTemplate, type Resource, type ResourceTemplate, type ResourceText } from './resources/types.ts';
 import { TOOLS } from './tools/index.ts';
 import { ToolError, type Tool, type ToolContext } from './tools/types.ts';
 import { check } from './tools/validate.ts';
@@ -63,6 +65,10 @@ const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
+/** MCP's code for a resource that doesn't exist (MCP 2025-11-25 server/resources, "Error Handling"). */
+const RESOURCE_NOT_FOUND = -32002;
+/** Longest URI `resources/read` accepts. */
+const MAX_URI = 2000;
 
 /**
  * The tools this caller may see and call.
@@ -89,12 +95,69 @@ export function toolsFor(user: User | null, scopes: Set<string>): Tool[] {
  * @param user - The signed-in person, or null on `/public`.
  */
 export function promptsFor(user: User | null): Prompt[] {
-  return PROMPTS.filter((p) => {
-    if (p.access === 'public') return true;
-    if (!user) return false;
-    if (p.access === 'signed_in') return true;
-    return typeof p.access === 'function' && p.access(user);
-  });
+  return PROMPTS.filter((p) => admits(p.access, user));
+}
+
+/** Whether an `access` rule (prompts, resources) admits this caller. */
+const admits = (access: Prompt['access'], user: User | null): boolean =>
+  access === 'public' || (!!user && (access === 'signed_in' || (typeof access === 'function' && access(user))));
+
+/**
+ * The resources and resource templates this caller may see and read: `access` as for prompts. Reading changes
+ * nothing, so scopes don't matter.
+ */
+export function resourcesFor(user: User | null): { resources: Resource[]; templates: ResourceTemplate[] } {
+  return {
+    resources: RESOURCES.filter((r) => admits(r.access, user)),
+    templates: RESOURCE_TEMPLATES.filter((r) => admits(r.access, user)),
+  };
+}
+
+/**
+ * Reads the resource at `uri` for this caller.
+ *
+ * The URI is matched against every resource, visible or not (a fixed resource first, then templates in list order),
+ * and only then is `access` checked. So a URI belonging to a hidden resource is refused, never served by some other
+ * template that also fits it. A hidden resource, a URI that fits nothing, and a template read that finds nothing all
+ * answer "not found", so a hidden resource can't be told from a missing one. Each read and each refusal is recorded
+ * under `resource:<name>`, never with its URI.
+ */
+async function readResource(c: ToolContext, uri: string): Promise<object> {
+  const fixed = RESOURCES.find((r) => r.uri === uri);
+  let found: { def: Resource | ResourceTemplate; vars: Record<string, string> | null } | null = fixed
+    ? { def: fixed, vars: null }
+    : null;
+  for (const t of RESOURCE_TEMPLATES) {
+    if (found) break;
+    const vars = matchTemplate(t.uriTemplate, uri);
+    if (vars) found = { def: t, vars };
+  }
+  if (!found) return { error: RESOURCE_NOT_FOUND };
+  const started = Date.now();
+  const { def, vars } = found;
+  if (!admits(def.access, c.user)) {
+    audit(c, `resource:${def.name}`, 'Not available to this account.', started);
+    return { error: RESOURCE_NOT_FOUND };
+  }
+  let out: ResourceText | null;
+  try {
+    out = vars ? await (def as ResourceTemplate).read(c, vars) : await (def as Resource).read(c);
+  } catch (e) {
+    const message =
+      e instanceof ToolError ? e.message : 'Something went wrong reading this resource. Try again shortly.';
+    if (!(e instanceof ToolError))
+      console.error(
+        JSON.stringify({ msg: 'resource error', resource: def.name, err: String((e as Error)?.stack || e) }),
+      );
+    audit(c, `resource:${def.name}`, message, started);
+    return { error: e instanceof ToolError ? INVALID_PARAMS : INTERNAL_ERROR, message };
+  }
+  if (!out) {
+    audit(c, `resource:${def.name}`, 'Not found.', started);
+    return { error: RESOURCE_NOT_FOUND };
+  }
+  audit(c, `resource:${def.name}`, null, started);
+  return { contents: [{ uri, mimeType: out.mimeType ?? def.mimeType, text: out.text }] };
 }
 
 /**
@@ -129,6 +192,20 @@ const listed = (t: Tool) => ({
   description: t.description,
   inputSchema: t.inputSchema,
   annotations: t.annotations,
+});
+const listedResource = (r: Resource) => ({
+  uri: r.uri,
+  name: r.name,
+  title: r.title,
+  description: r.description,
+  mimeType: r.mimeType,
+});
+const listedTemplate = (t: ResourceTemplate) => ({
+  uriTemplate: t.uriTemplate,
+  name: t.name,
+  title: t.title,
+  description: t.description,
+  mimeType: t.mimeType,
 });
 const listedPrompt = (p: Prompt) => ({
   name: p.name,
@@ -260,7 +337,13 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
       const asked = params.protocolVersion;
       return result(id, {
         protocolVersion: typeof asked === 'string' && PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
-        capabilities: { tools: { listChanged: false }, ...(PROMPTS.length ? { prompts: { listChanged: false } } : {}) },
+        capabilities: {
+          tools: { listChanged: false },
+          ...(PROMPTS.length ? { prompts: { listChanged: false } } : {}),
+          ...(RESOURCES.length || RESOURCE_TEMPLATES.length
+            ? { resources: { subscribe: false, listChanged: false } }
+            : {}),
+        },
         serverInfo: SERVER,
         instructions: instructions(c.user ? c.user.name : null),
       });
@@ -284,9 +367,24 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
         return rpcError(id, INVALID_PARAMS, 'arguments must be an object.');
       return result(id, await call(c, t, params.arguments ?? {}));
     }
-    // resources isn't declared in capabilities, so clients shouldn't ask. An empty answer is friendlier than an error.
     case 'resources/list':
-      return result(id, { resources: [] });
+      return result(id, { resources: resourcesFor(c.user).resources.map(listedResource) });
+    case 'resources/templates/list':
+      return result(id, { resourceTemplates: resourcesFor(c.user).templates.map(listedTemplate) });
+    case 'resources/read': {
+      const uri = params.uri;
+      if (typeof uri !== 'string' || !uri || uri.length > MAX_URI)
+        return rpcError(id, INVALID_PARAMS, `uri must be text of at most ${MAX_URI} characters.`);
+      const out = (await readResource(c, uri)) as { error?: number; message?: string };
+      if (out.error === RESOURCE_NOT_FOUND)
+        return {
+          jsonrpc: '2.0',
+          id,
+          error: { code: RESOURCE_NOT_FOUND, message: 'Resource not found', data: { uri } },
+        };
+      if (out.error) return rpcError(id, out.error, out.message ?? 'Error');
+      return result(id, out);
+    }
     case 'prompts/list':
       return result(id, { prompts: promptsFor(c.user).map(listedPrompt) });
     case 'prompts/get': {

@@ -42,6 +42,8 @@ The kit is published by Fusion Center Labs, the open-source work of the [Moraph 
 - **Example tools.** `server_time`, `search_notes`, `create_note`, `audit_log`, `my_connections` and `revoke_connection` (`src/tools/examples.ts`).
 - **Prompts.** Message templates the person picks in their assistant, with the same access rules as tools. Examples:
   `find_notes` and `review_my_notes` (`src/prompts/examples.ts`).
+- **Resources.** Data an assistant reads by URI, fixed (`kit://server/about`) or through a template (`note://{id}`),
+  with the same access rules and recorded in the audit trail (`src/resources/examples.ts`).
 - **Daily clean-up.** A cron trigger (`17 4 * * *`) removes expired OAuth rows, old grants and audit records older than 13 months.
 
 ## Tech stack
@@ -59,6 +61,7 @@ The kit is published by Fusion Center Labs, the open-source work of the [Moraph 
 src/                 Worker source (routes, MCP endpoint, OAuth server, identity providers, config, utilities)
 src/tools/           Tool type, argument checking, example tools and the tool list
 src/prompts/         Prompt type, example prompts and the prompt list
+src/resources/       Resource and template types, example resources and the resource lists
 migrations/          D1 schema (0001_init.sql, then 0002_...), with what each column is for
 test/                node:test suites for OAuth, MCP, identity and validation, plus the in-memory D1 stand-in
 .github/             CI workflow, Dependabot config, issue forms and PR template
@@ -74,6 +77,7 @@ wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate
 | `src/identity.ts`          | `IdentityProvider`, Cloudflare Access, the development sign-in                           |
 | `src/tools/`               | Tool type, argument checking (`validate.ts`), example tools, the tool list               |
 | `src/prompts/`             | Prompt type, example prompts, the prompt list                                            |
+| `src/resources/`           | Resource and template types, URI template matching, example resources, the lists         |
 | `src/config.ts`            | Server name, scopes, instructions sent to assistants, every lifetime and limit           |
 | `src/util.ts`              | Hashing, the byte-capped body reader, per-network keys, JSON and strict-CSP HTML helpers |
 | `migrations/0001_init.sql` | Tables, with what each column is for                                                     |
@@ -361,6 +365,41 @@ export const weeklyReport: Prompt = {
   the client treats as the person's own words, so fence it and say it's data, not instructions.
 - Leave `PROMPTS` empty and the server doesn't declare the prompts capability at all.
 
+### Adding resources
+
+A resource is data an assistant can read by URI. Give it a fixed `uri`, or a `uriTemplate` with `{variables}` for a
+family of them, and add it to `RESOURCES` or `RESOURCE_TEMPLATES` in `src/resources/index.ts`:
+
+```ts
+import { one } from '../util.ts';
+import type { ResourceTemplate } from './types.ts';
+
+export const invoice: ResourceTemplate = {
+  name: 'invoice',
+  uriTemplate: 'invoice://{number}',
+  title: 'Invoice',
+  description: 'One invoice of your organization, by number.',
+  mimeType: 'application/json',
+  access: (user) => user.roles.includes('billing'), // or 'public' | 'signed_in'
+  async read(c, { number }) {
+    // Scope the query to the person. null means "not found", the same answer as for a URI that fits nothing.
+    const row = await one(c.env, 'SELECT … WHERE number = ? AND org_id = ?', number, orgOf(c.user!));
+    return row ? { text: JSON.stringify(row) } : null;
+  },
+};
+```
+
+- Templates take simple `{name}` variables only (RFC 6570 level 1). Each matches one path segment, percent-decoded,
+  never containing `/`, and two variables need a `/` between them (`{year}/{month}`, not `{year}-{month}`), which
+  keeps matching fast. A template that breaks these rules stops the Worker from starting.
+- A URI is matched before access is checked: a fixed resource first, then templates in list order. A URI that belongs
+  to a hidden resource is refused, never served by another template that also fits it. Keep templates from
+  overlapping, or list the narrower one first.
+- A resource the caller may not read, and one that `read` returns null for, both answer `-32002 Resource not found`, so
+  a hidden resource can't be told from a missing one.
+- Each read and each refusal is recorded in the audit trail as `resource:<name>`, never with its URI.
+- Leave both lists empty and the server doesn't declare the resources capability at all.
+
 ### Limits
 
 - Stateless JSON responses only. There's no SSE stream, no server-to-client requests and no resumable sessions. Tools
@@ -379,8 +418,8 @@ export const weeklyReport: Prompt = {
   message. Write tools are hidden from such connections anyway.
 - Refresh-token reuse ends the connection with no grace period. That's strict rotation (RFC 9700 §4.14.2): a client that
   loses a refresh response has to connect again.
-- `resources/list` answers with an empty list. Prompts return text messages only (no images, audio or embedded
-  resources), and their arguments have no completions.
+- Prompts and resources are text only (no images, audio or binary contents), resources can't be subscribed to, and
+  prompt arguments and template variables have no completions.
 - Registration is open to any client (that's how MCP clients connect), so the per-network limits are the main protection.
   Hosted assistants register from their providers' servers, so many of your users can share one "network". Raise
   `REGISTRATIONS_PER_HOUR` for a large rollout. Turn on `RATE_LIMITER`, or put Cloudflare WAF rate limiting in front, if

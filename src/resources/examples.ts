@@ -1,0 +1,54 @@
+/**
+ * @file Example resources. Replace them with your own, or leave both lists empty: the server then doesn't offer
+ * resources at all.
+ *
+ * - `kit://server/about` (public): a short description of the server, built from the tools and prompts this caller
+ *   may use (`toolsFor`, `promptsFor`), so an assistant can read what the server is for. It never names a tool the
+ *   caller can't see.
+ * - `note://{id}` (public): one note in full, by the id `search_notes` returns. Like `search_notes`, anyone can read a
+ *   public note and a signed-in person can also read their own. Someone else's private note is "not found".
+ */
+import { SERVER } from '../config.ts';
+import { one } from '../util.ts';
+import type { Resource, ResourceTemplate } from './types.ts';
+
+export const EXAMPLE_RESOURCES: Resource[] = [
+  {
+    name: 'about',
+    uri: 'kit://server/about',
+    title: `About ${SERVER.title}`,
+    description: 'What this server is for and how assistants should use it.',
+    mimeType: 'text/markdown',
+    access: 'public',
+    async read(c) {
+      // Imported when read, not at startup: mcp.ts imports this file, so a static import would be a cycle.
+      const { promptsFor, toolsFor } = await import('../mcp.ts');
+      const list = (items: { name: string; description: string }[]) =>
+        items.map((i) => `- \`${i.name}\`: ${i.description}`).join('\n');
+      return {
+        text: `# ${SERVER.title}\n\nA Model Context Protocol server (version ${SERVER.version}).\n\n## Tools\n\n${list(toolsFor(c.user, c.scopes))}\n\n## Prompts\n\n${list(promptsFor(c.user)) || 'None.'}\n\nTools and prompts you can't use aren't offered to you. Every tool call is recorded, never its contents.\n`,
+      };
+    },
+  },
+];
+
+export const EXAMPLE_TEMPLATES: ResourceTemplate[] = [
+  {
+    name: 'note',
+    uriTemplate: 'note://{id}',
+    title: 'Note',
+    description: 'One note in full, by the id search_notes gives. Public notes, and your own when signed in.',
+    mimeType: 'text/markdown',
+    access: 'public',
+    async read(c, { id }) {
+      // owner_id = '' never matches a real owner, so an anonymous caller reads public notes only.
+      const n = await one<{ title: string; body: string; created_at: string }>(
+        c.env,
+        'SELECT title, body, created_at FROM notes WHERE id = ? AND (owner_id IS NULL OR owner_id = ?)',
+        id,
+        c.user?.id ?? '',
+      );
+      return n ? { text: `# ${n.title}\n\n${n.body}\n\n_Saved ${n.created_at} UTC._\n` } : null;
+    },
+  },
+];

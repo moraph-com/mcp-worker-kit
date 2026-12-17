@@ -13,7 +13,9 @@ export const PROMPTS: Prompt[] = [...EXAMPLE_PROMPTS];
 const NAME = /^[A-Za-z0-9_.-]{1,128}$/;
 const names = new Set<string>();
 for (const p of PROMPTS) {
-  if (!NAME.test(p.name)) throw new Error(`Prompt name ${JSON.stringify(p.name)} isn't valid`);
+  // prompt:<name> must fit the audit trail's 64-character tool column, so two names never share a row.
+  if (!NAME.test(p.name) || `prompt:${p.name}`.length > 64)
+    throw new Error(`Prompt name ${JSON.stringify(p.name)} isn't valid (at most 57 characters of A-Z a-z 0-9 _ - .)`);
   if (names.has(p.name)) throw new Error(`Two prompts are called ${p.name}`);
   names.add(p.name);
   const args = new Set<string>();

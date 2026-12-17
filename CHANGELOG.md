@@ -7,6 +7,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Resources (MCP server/resources): `resources/list`, `resources/templates/list` and `resources/read`, with the same
+  access rules as tools, level-1 URI templates, "not found" for hidden and missing resources alike, and each read in
+  the audit trail. Examples: `kit://server/about` and `note://{id}`. See "Adding resources" in the README.
 - Prompts (MCP server/prompts): `prompts/list` and `prompts/get`, with the same access rules as tools, argument checks
   before a prompt runs, and two examples, `find_notes` (public) and `review_my_notes` (signed in, reads only the
   person's own notes). `initialize` declares the prompts capability when there are any. See "Adding prompts" in the
