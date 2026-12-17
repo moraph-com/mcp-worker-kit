@@ -18,9 +18,15 @@ Moraph's wider vulnerability-reporting policy is at https://trust.moraph.com/vul
 - Protect only `/oauth/continue` with Cloudflare Access, or plug in your own `IdentityProvider`. Never set `DEV_LOGIN`
   outside `.dev.vars`.
 - Keep `ALLOWED_ORIGINS` empty unless a browser-based client needs it.
-- Turn on the `RATE_LIMITER` binding (see `wrangler.jsonc`) or Cloudflare WAF rate limiting if `/public` faces the
-  internet.
-- Review `src/config.ts`: token lifetimes, `GRANT_MAX_DAYS` and audit retention should match your own policies.
+- Turn on the `RATE_LIMITER` binding (see `wrangler.jsonc`), or Cloudflare WAF rate limiting, if the server faces the
+  internet. The binding limits anonymous endpoints per network and signed-in `/mcp` requests per connection.
+- Apply every migration before deploying a new release (`npm run db:migrate`), then run `npm run smoke -- <your URL>`
+  to check the server answers as MCP clients expect.
+- Review `src/config.ts`: token lifetimes, `GRANT_MAX_DAYS`, audit retention, and the per-network limits on
+  registrations (`REGISTRATIONS_PER_HOUR`) and client metadata fetches (`METADATA_FETCHES_PER_HOUR`) should match your
+  own policies.
+- Check what your own prompts, resources and completions read: each must scope its queries to the signed-in person,
+  as tools do.
 
 ## Supported versions
 
