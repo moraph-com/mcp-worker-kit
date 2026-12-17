@@ -27,6 +27,9 @@ export interface Check {
   detail: string;
 }
 
+/** "1 prompt", "2 prompts". */
+const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 /**
@@ -115,10 +118,12 @@ export async function smoke(base: string, doFetch: Fetch = fetch): Promise<Check
     await check('Public resources', async () => {
       const r = await rpc('resources/list');
       const t = await rpc('resources/templates/list');
-      return `${(r.resources as unknown[]).length} resources, ${(t.resourceTemplates as unknown[]).length} templates`;
+      return `${count((r.resources as unknown[]).length, 'resource')}, ${count((t.resourceTemplates as unknown[]).length, 'template')}`;
     });
   if (capabilities.prompts)
-    await check('Public prompts', async () => `${((await rpc('prompts/list')).prompts as unknown[]).length} prompts`);
+    await check('Public prompts', async () =>
+      count(((await rpc('prompts/list')).prompts as unknown[]).length, 'prompt'),
+    );
   await check('/mcp asks for sign-in', async () => {
     const res = await doFetch(`${origin}/mcp`, {
       method: 'POST',

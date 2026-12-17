@@ -119,6 +119,7 @@ tokens issued there won't work on the `workers.dev` address, and the reverse is 
 cp .dev.vars.example .dev.vars                # turns on DEV_LOGIN=1, the name-only development sign-in
 npm run db:migrate:local
 npm run dev                                   # http://localhost:8787
+npm run smoke -- http://localhost:8787        # in another terminal: the same checks as after a deploy
 ```
 
 `DEV_LOGIN=1` turns on a name-only sign-in form. It works only on `localhost` and `127.0.0.1`, whatever the setting
