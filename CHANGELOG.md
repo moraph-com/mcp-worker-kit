@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Prompts (MCP server/prompts): `prompts/list` and `prompts/get`, with the same access rules as tools, argument checks
+  before a prompt runs, and two examples, `find_notes` (public) and `review_my_notes` (signed in, reads only the
+  person's own notes). `initialize` declares the prompts capability when there are any. See "Adding prompts" in the
+  README.
 - Client ID Metadata Documents (MCP 2025-11-25 authorization): an assistant can use an https URL as its `client_id`
   instead of registering, and the server fetches the document at that URL for its name and redirect URIs. The fetch
   has a 5-second, 5 KB limit, follows no redirects and is limited per network (30 an hour), the document is cached for its `max-age` (one minute to one

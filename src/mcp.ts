@@ -39,6 +39,8 @@ import { PROTOCOLS, SERVER, instructions } from './config.ts';
 import type { Env } from './env.ts';
 import type { User } from './identity.ts';
 import { insufficientScope, type Grant } from './oauth.ts';
+import { PROMPTS } from './prompts/index.ts';
+import { MAX_PROMPT_ARGUMENT, type Prompt } from './prompts/types.ts';
 import { TOOLS } from './tools/index.ts';
 import { ToolError, type Tool, type ToolContext } from './tools/types.ts';
 import { check } from './tools/validate.ts';
@@ -60,6 +62,7 @@ const PARSE_ERROR = -32700;
 const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
 const INVALID_PARAMS = -32602;
+const INTERNAL_ERROR = -32603;
 
 /**
  * The tools this caller may see and call.
@@ -77,6 +80,20 @@ export function toolsFor(user: User | null, scopes: Set<string>): Tool[] {
     if (!user) return false;
     if (t.access === 'signed_in') return true;
     return typeof t.access === 'function' && t.access(user);
+  });
+}
+
+/**
+ * The prompts this caller may see and get: `access` as for tools. Prompts change nothing, so scopes don't matter.
+ *
+ * @param user - The signed-in person, or null on `/public`.
+ */
+export function promptsFor(user: User | null): Prompt[] {
+  return PROMPTS.filter((p) => {
+    if (p.access === 'public') return true;
+    if (!user) return false;
+    if (p.access === 'signed_in') return true;
+    return typeof p.access === 'function' && p.access(user);
   });
 }
 
@@ -112,6 +129,12 @@ const listed = (t: Tool) => ({
   description: t.description,
   inputSchema: t.inputSchema,
   annotations: t.annotations,
+});
+const listedPrompt = (p: Prompt) => ({
+  name: p.name,
+  title: p.title,
+  description: p.description,
+  arguments: p.arguments ?? [],
 });
 type Id = string | number | null;
 const rpcError = (id: Id, code: number, message: string) => ({ jsonrpc: '2.0', id, error: { code, message } });
@@ -237,7 +260,7 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
       const asked = params.protocolVersion;
       return result(id, {
         protocolVersion: typeof asked === 'string' && PROTOCOLS.includes(asked) ? asked : PROTOCOLS[0],
-        capabilities: { tools: { listChanged: false } },
+        capabilities: { tools: { listChanged: false }, ...(PROMPTS.length ? { prompts: { listChanged: false } } : {}) },
         serverInfo: SERVER,
         instructions: instructions(c.user ? c.user.name : null),
       });
@@ -247,6 +270,7 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
     case 'tools/list':
       return result(id, { tools: toolsFor(c.user, c.scopes).map(listed) });
     case 'tools/call': {
+      if (typeof params.name !== 'string') return rpcError(id, INVALID_PARAMS, 'name must be text.');
       const t = TOOLS.find((x) => x.name === params.name);
       if (!t) return rpcError(id, INVALID_PARAMS, `Unknown tool: ${String(params.name).slice(0, 60)}`);
       // Same list as tools/list: knowing a hidden tool's name doesn't get you anywhere.
@@ -260,11 +284,45 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
         return rpcError(id, INVALID_PARAMS, 'arguments must be an object.');
       return result(id, await call(c, t, params.arguments ?? {}));
     }
-    // Not declared in capabilities, so clients shouldn't ask. Empty answers are friendlier than an error if they do.
+    // resources isn't declared in capabilities, so clients shouldn't ask. An empty answer is friendlier than an error.
     case 'resources/list':
       return result(id, { resources: [] });
     case 'prompts/list':
-      return result(id, { prompts: [] });
+      return result(id, { prompts: promptsFor(c.user).map(listedPrompt) });
+    case 'prompts/get': {
+      // A hidden prompt gets the same answer as one that doesn't exist, so its name gives nothing away.
+      if (typeof params.name !== 'string') return rpcError(id, INVALID_PARAMS, 'name must be text.');
+      const p = promptsFor(c.user).find((x) => x.name === params.name);
+      if (!p) return rpcError(id, INVALID_PARAMS, `Unknown prompt: ${String(params.name).slice(0, 60)}`);
+      const given = params.arguments ?? {};
+      if (!isPlainObject(given)) return rpcError(id, INVALID_PARAMS, 'arguments must be an object.');
+      const declared = p.arguments ?? [];
+      // No prototype, so a declared argument called `constructor` or `toString` is missing until it's given.
+      const args: Record<string, string> = Object.create(null) as Record<string, string>;
+      for (const [k, v] of Object.entries(given)) {
+        // Argument names are checked against the prompt's own list, so an unknown name is never echoed back.
+        if (!declared.some((a) => a.name === k)) return rpcError(id, INVALID_PARAMS, 'Unknown argument.');
+        if (typeof v !== 'string' || [...v].length > MAX_PROMPT_ARGUMENT)
+          return rpcError(id, INVALID_PARAMS, `${k} must be text of at most ${MAX_PROMPT_ARGUMENT} characters.`);
+        if (v.trim()) args[k] = v.trim();
+      }
+      const missing = declared.find((a) => a.required && !args[a.name]);
+      if (missing) return rpcError(id, INVALID_PARAMS, `${missing.name} is required.`);
+      // Recorded like a tool call, under prompt:<name> and never with its arguments: a prompt can read data.
+      const started = Date.now();
+      try {
+        const messages = await p.get(c, args);
+        audit(c, `prompt:${p.name}`, null, started);
+        return result(id, { description: p.description, messages });
+      } catch (e) {
+        const message =
+          e instanceof ToolError ? e.message : 'Something went wrong building this prompt. Try again shortly.';
+        if (!(e instanceof ToolError))
+          console.error(JSON.stringify({ msg: 'prompt error', prompt: p.name, err: String((e as Error)?.stack || e) }));
+        audit(c, `prompt:${p.name}`, message, started);
+        return rpcError(id, e instanceof ToolError ? INVALID_PARAMS : INTERNAL_ERROR, message);
+      }
+    }
     default:
       return rpcError(id, METHOD_NOT_FOUND, `Method not found: ${method.slice(0, 60)}`);
   }

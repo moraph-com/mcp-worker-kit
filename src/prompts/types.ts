@@ -1,0 +1,55 @@
+/**
+ * @file What a prompt is (MCP 2025-11-25 server/prompts).
+ *
+ * A prompt is a message template the person picks in their assistant, often from a slash menu, with a few arguments
+ * filled in. The server turns it into the messages that start the conversation. Unlike a tool, the assistant doesn't
+ * decide to use it: the person does. A prompt changes nothing on the server, so there is no `write` flag, and nothing
+ * is written to the audit trail.
+ *
+ * `access` works as it does for tools (`toolsFor` in `mcp.ts`, `promptsFor` for prompts): `'public'`, `'signed_in'`
+ * or your own rule. A prompt that reads data, as `review_my_notes` does, must scope every query to `c.user`, exactly
+ * like a tool.
+ */
+import type { User } from '../identity.ts';
+import type { ToolContext } from '../tools/types.ts';
+
+/** One argument the person fills in. Every value arrives as a string of at most `MAX_PROMPT_ARGUMENT` characters. */
+export interface PromptArgument {
+  name: string;
+  description?: string;
+  required?: boolean;
+}
+
+/** One message of the conversation a prompt starts. Text only here; MCP also allows images, audio and resources. */
+export interface PromptMessage {
+  role: 'user' | 'assistant';
+  content: { type: 'text'; text: string };
+}
+
+/**
+ * One MCP prompt. `name`, `title`, `description` and `arguments` are sent to clients by `prompts/list`. `access` and
+ * `get` stay on the server.
+ */
+export interface Prompt {
+  /** Unique, 1–128 characters of `A-Z a-z 0-9 _ - .` (checked at startup in `prompts/index.ts`). */
+  name: string;
+  title: string;
+  /** What the prompt is for. Shown to the person when they pick one. */
+  description: string;
+  arguments?: PromptArgument[];
+  /** Who may see and use this prompt. */
+  access: 'public' | 'signed_in' | ((user: User) => boolean);
+  /**
+   * Builds the messages.
+   *
+   * @param args - Only the declared arguments, each a string, with every required one present.
+   * @throws {@link ToolError} for a message the person should see. Any other error becomes a generic message.
+   */
+  get(c: ToolContext, args: Record<string, string>): Promise<PromptMessage[]>;
+}
+
+/** The longest value an argument may have. Prompt arguments are short: a topic, a name, a date. */
+export const MAX_PROMPT_ARGUMENT = 1000;
+
+/** A user message, the usual shape of a prompt. */
+export const userText = (text: string): PromptMessage => ({ role: 'user', content: { type: 'text', text } });

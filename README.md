@@ -40,6 +40,8 @@ The kit is published by Fusion Center Labs, the open-source work of the [Moraph 
 - **Small and dependency-free.** TypeScript, D1 and no runtime dependencies. It's small enough to read in one
   sitting, and every module explains its design decisions with the RFC or MCP spec section behind them.
 - **Example tools.** `server_time`, `search_notes`, `create_note`, `audit_log`, `my_connections` and `revoke_connection` (`src/tools/examples.ts`).
+- **Prompts.** Message templates the person picks in their assistant, with the same access rules as tools. Examples:
+  `find_notes` and `review_my_notes` (`src/prompts/examples.ts`).
 - **Daily clean-up.** A cron trigger (`17 4 * * *`) removes expired OAuth rows, old grants and audit records older than 13 months.
 
 ## Tech stack
@@ -56,6 +58,7 @@ The kit is published by Fusion Center Labs, the open-source work of the [Moraph 
 ```
 src/                 Worker source (routes, MCP endpoint, OAuth server, identity providers, config, utilities)
 src/tools/           Tool type, argument checking, example tools and the tool list
+src/prompts/         Prompt type, example prompts and the prompt list
 migrations/          D1 schema (0001_init.sql, then 0002_...), with what each column is for
 test/                node:test suites for OAuth, MCP, identity and validation, plus the in-memory D1 stand-in
 .github/             CI workflow, Dependabot config, issue forms and PR template
@@ -70,6 +73,7 @@ wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate
 | `src/clientmeta.ts`        | Client ID Metadata Documents: which URLs may be fetched, the fetch, the document's rules |
 | `src/identity.ts`          | `IdentityProvider`, Cloudflare Access, the development sign-in                           |
 | `src/tools/`               | Tool type, argument checking (`validate.ts`), example tools, the tool list               |
+| `src/prompts/`             | Prompt type, example prompts, the prompt list                                            |
 | `src/config.ts`            | Server name, scopes, instructions sent to assistants, every lifetime and limit           |
 | `src/util.ts`              | Hashing, the byte-capped body reader, per-network keys, JSON and strict-CSP HTML helpers |
 | `migrations/0001_init.sql` | Tables, with what each column is for                                                     |
@@ -329,6 +333,34 @@ export const listInvoices: Tool = {
 - Annotations such as `readOnlyHint` are hints for clients, not a security boundary. `access` and `write` are.
 - Scope every query to `c.user`. The tool runs as the person, so it should see what they see and nothing more.
 
+### Adding prompts
+
+A prompt is a message template the person picks in their assistant, often from a slash menu. It's an object in
+`src/prompts/`, added to `PROMPTS` in `src/prompts/index.ts`:
+
+```ts
+import { userText, type Prompt } from './types.ts';
+
+export const weeklyReport: Prompt = {
+  name: 'weekly_report',
+  title: 'Draft my weekly report',
+  description: 'A first draft of this week’s report from your open invoices.',
+  arguments: [{ name: 'audience', description: 'Who will read it.', required: true }],
+  access: 'signed_in', // or 'public' | (user) => boolean, as for tools
+  get: async (c, args) => [userText(`Use the list_invoices tool, then draft my weekly report for ${args.audience}.`)],
+};
+```
+
+- Prompts follow the same `access` rules as tools (`promptsFor()` in `src/mcp.ts`). A hidden prompt is answered as if
+  it didn't exist. They change nothing, so there is no `write` flag. Each `prompts/get` is recorded in the audit trail
+  as `prompt:<name>`, never with its arguments, because a prompt can read data.
+- Every argument must be text of at most 1,000 characters, and arrives trimmed. Undeclared arguments and missing required ones
+  are refused before `get` runs.
+- The best prompts point the assistant at your tools, which then fetch data under their own rules. A prompt that reads
+  data itself, like `review_my_notes`, must scope every query to `c.user`, exactly like a tool. Data goes into a message
+  the client treats as the person's own words, so fence it and say it's data, not instructions.
+- Leave `PROMPTS` empty and the server doesn't declare the prompts capability at all.
+
 ### Limits
 
 - Stateless JSON responses only. There's no SSE stream, no server-to-client requests and no resumable sessions. Tools
@@ -347,7 +379,8 @@ export const listInvoices: Tool = {
   message. Write tools are hidden from such connections anyway.
 - Refresh-token reuse ends the connection with no grace period. That's strict rotation (RFC 9700 §4.14.2): a client that
   loses a refresh response has to connect again.
-- `resources` and `prompts` answer with empty lists.
+- `resources/list` answers with an empty list. Prompts return text messages only (no images, audio or embedded
+  resources), and their arguments have no completions.
 - Registration is open to any client (that's how MCP clients connect), so the per-network limits are the main protection.
   Hosted assistants register from their providers' servers, so many of your users can share one "network". Raise
   `REGISTRATIONS_PER_HOUR` for a large rollout. Turn on `RATE_LIMITER`, or put Cloudflare WAF rate limiting in front, if
