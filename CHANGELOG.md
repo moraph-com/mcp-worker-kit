@@ -10,6 +10,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - Approving a connection request saves the grant and code and ends the request in one transaction. A failed save no
   longer leaves the person an "expired" page with no way to press Allow again, and two Allow presses at the same moment
   can no longer issue two codes for one request (#57).
+- During a Cloudflare Access outage, the consent page no longer says "You aren't signed in" and blames the setup. When
+  Access's signing keys can't be fetched and none are cached, it answers 503 "Sign-in couldn't be checked just now. Try
+  again in a minute." with `Retry-After: 60`, and the failure is logged. A token that fails the check still gets 401.
 
 ## [0.3.0] - 2026-12-18
 

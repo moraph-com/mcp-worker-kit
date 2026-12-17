@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import worker from '../src/index.ts';
 import type { Env } from '../src/env.ts';
-import { accessProvider, resetAccessKeys, verifyAccessJwt } from '../src/identity.ts';
+import { accessProvider, IdentityUnavailableError, resetAccessKeys, verifyAccessJwt } from '../src/identity.ts';
 import { b64url } from '../src/util.ts';
 import { createD1 } from './d1.ts';
 import { REDIRECT, pkce, registerClient, setup } from './helpers.ts';
@@ -150,13 +150,55 @@ describe('Cloudflare Access sign-in', () => {
     assert.deepEqual(u, { id: 'access:user-1', name: 'boss@example.com', email: 'boss@example.com', roles: ['admin'] });
   });
 
-  // A failed fetch used to be retried on every request, so an outage multiplied outbound traffic.
-  it('during an Access outage, asks for the keys at most every 30 seconds, with a timeout', async () => {
+  // A failed fetch used to be retried on every request, so an outage multiplied outbound traffic. With no keys cached,
+  // the token can't be checked at all: that is "unavailable", not "invalid" (f033125f), and it is logged.
+  it('during an Access outage, asks for the keys at most every 30 seconds, with a timeout', async (t) => {
     down = true;
-    assert.equal(await verifyAccessJwt(await sign(good()), env), null);
-    assert.equal(await verifyAccessJwt(await sign(good()), env), null);
+    const logged = t.mock.method(console, 'error', () => {});
+    await assert.rejects(verifyAccessJwt(await sign(good()), env), IdentityUnavailableError);
+    await assert.rejects(verifyAccessJwt(await sign(good()), env), IdentityUnavailableError);
     assert.equal(fetches, 1);
     assert.ok(lastSignal instanceof AbortSignal, 'the fetch can time out');
+    assert.equal(logged.mock.callCount(), 1);
+    assert.match(String(logged.mock.calls[0].arguments[0]), /Access JWKS fetch failed; no cached keys/);
+  });
+
+  // f033125f: the consent page said "You aren't signed in … needs to protect /oauth/continue" during an Access outage,
+  // sending the administrator after a setup that was right. It now asks for a retry (503); a bad token still gets 401.
+  it('shows "try again" (503) when Access keys can\'t be fetched, and "not signed in" (401) for a bad signature', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const k = setup({ ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD });
+    const c = await registerClient(k);
+    const { challenge } = await pkce();
+    const consent = async (token: string) => {
+      const qs = new URLSearchParams({
+        response_type: 'code',
+        client_id: c.client_id,
+        redirect_uri: REDIRECT,
+        code_challenge: challenge,
+        code_challenge_method: 'S256',
+      });
+      const a = await k.call(`/oauth/authorize?${qs}`);
+      return k.call(a.headers.get('location')!, {
+        headers: { cookie: a.headers.getSetCookie()[0].split(';')[0], 'cf-access-jwt-assertion': token },
+      });
+    };
+    down = true;
+    const out = await consent(await sign(good()));
+    assert.equal(out.status, 503);
+    assert.equal(out.headers.get('retry-after'), '60');
+    assert.match(await out.text(), /Sign-in couldn’t be checked just now/);
+
+    resetAccessKeys();
+    down = false;
+    const other = (await crypto.subtle.generateKey(
+      { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      true,
+      ['sign', 'verify'],
+    )) as CryptoKeyPair;
+    const bad = await consent(await sign(good(), 'k1', other.privateKey));
+    assert.equal(bad.status, 401);
+    assert.match(await bad.text(), /You aren’t signed in/);
   });
 });
 
