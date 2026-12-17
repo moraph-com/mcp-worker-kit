@@ -647,20 +647,26 @@ export async function continueAuth(request: Request, env: Env, url: URL, idp: Id
     if (!sameOrigin(request)) return errorPage('This approval didn’t come from this page.', 403);
     const f = await readUrlEncoded(request, MAX_FORM);
     if (!f) return errorPage('That form was too large.', 413);
-    // Single use: the request is gone whatever the decision, so a replayed POST finds nothing.
-    await q(env, 'DELETE FROM oauth_requests WHERE id = ?', r.id).run();
-    if (f.get('decision') !== 'approve')
+    // Single use: the request is gone whatever the decision, so a replayed POST finds nothing. A decline deletes it here;
+    // an approval deletes it in the same batch as the grant and code (below), so a failed write leaves it in place.
+    if (f.get('decision') !== 'approve') {
+      await q(env, 'DELETE FROM oauth_requests WHERE id = ?', r.id).run();
       return back(p.redirect_uri, {
         error: 'access_denied',
         error_description: 'The person declined.',
         state: p.state,
         iss: url.origin,
       });
+    }
     // write is granted only if it was both asked for and ticked. The scope list is never taken from the form itself.
     const scopes = p.scopes.filter((s) => s === 'read' || (s === 'write' && f.get('write') === '1'));
     const grant = randomId(16);
     const code = randomId(32);
-    await env.DB.batch([
+    // (274da983) One transaction: the grant is written only while the request still exists, the code only with that
+    // grant, and the request is deleted last. A failed write rolls all of it back, so the request is still there and
+    // Allow can be pressed again (it used to be deleted first, leaving "expired" for a save that had failed). Two POSTs
+    // at once: the second finds the request gone, writes no grant and no code, and is told it has expired.
+    const results = await env.DB.batch([
       q(
         env,
         `INSERT INTO users (id, name, email, roles) VALUES (?, ?, ?, ?)
@@ -672,15 +678,16 @@ export async function continueAuth(request: Request, env: Env, url: URL, idp: Id
       ),
       q(
         env,
-        'INSERT INTO oauth_grants (id, client_id, user_id, scopes) VALUES (?, ?, ?, ?)',
+        'INSERT INTO oauth_grants (id, client_id, user_id, scopes) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM oauth_requests WHERE id = ?)',
         grant,
         client.id,
         user.id,
         scopes.join(' '),
+        r.id,
       ),
       q(
         env,
-        'INSERT INTO oauth_codes (code_hash, grant_id, client_id, redirect_uri, code_challenge, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO oauth_codes (code_hash, grant_id, client_id, redirect_uri, code_challenge, resource, expires_at) SELECT ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM oauth_grants WHERE id = ?)',
         await sha256(code),
         grant,
         client.id,
@@ -688,8 +695,12 @@ export async function continueAuth(request: Request, env: Env, url: URL, idp: Id
         p.code_challenge,
         p.resource,
         sqlTime(Date.now() + CODE_SECONDS * 1000),
+        grant,
       ),
+      q(env, 'DELETE FROM oauth_requests WHERE id = ?', r.id),
     ]);
+    if (!(Number(results[1]?.meta?.changes) > 0))
+      return errorPage('This connection request has expired or was started in another browser.');
     // iss: RFC 9207, so a client talking to several authorization servers can tell which one answered (mix-up defence).
     return back(p.redirect_uri, { code, state: p.state, iss: url.origin });
   }
@@ -779,15 +790,34 @@ const grantEnds = (g: Grant) => fromSqlTime(g.created_at) + GRANT_MAX_DAYS * 864
  *
  * The response follows RFC 6749 §5.1, including `Cache-Control: no-store`.
  */
-async function issue(env: Env, grant: Grant, clientId: string, resource: string): Promise<Response> {
+/**
+ * Issues a new access and refresh token pair. With `claimed`, the code or refresh token being exchanged is claimed in
+ * the same D1 batch (one transaction), the new pair is written only if that claim took (each INSERT runs only when the
+ * statement before it changed a row: `WHERE changes() = 1`), and with `dropAccess` the grant's other access tokens go
+ * last. So a failure anywhere (a D1 timeout or overload) rolls everything back and leaves the code or token unused for
+ * the client's retry, where three separate calls left it used with no new pair, and the retry ended the connection as
+ * theft (66e6e847).
+ *
+ * @returns Null when the claim did not take: another request used the code or token first.
+ */
+async function issue(
+  env: Env,
+  grant: Grant,
+  clientId: string,
+  resource: string,
+  claimed?: { table: 'oauth_codes' | 'oauth_tokens'; hash: string; dropAccess?: boolean },
+): Promise<Response | null> {
   const access = randomId(32),
     refresh = randomId(32);
   const ends = grantEnds(grant);
   const accessUntil = Math.min(Date.now() + ACCESS_SECONDS * 1000, ends);
+  const accessHash = await sha256(access);
   const insert = (kind: 'access' | 'refresh', hash: string, until: number) =>
     q(
       env,
-      'INSERT INTO oauth_tokens (token_hash, kind, grant_id, client_id, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
+      claimed
+        ? 'INSERT INTO oauth_tokens (token_hash, kind, grant_id, client_id, resource, expires_at) SELECT ?, ?, ?, ?, ?, ? WHERE changes() = 1'
+        : 'INSERT INTO oauth_tokens (token_hash, kind, grant_id, client_id, resource, expires_at) VALUES (?, ?, ?, ?, ?, ?)',
       hash,
       kind,
       grant.id,
@@ -795,10 +825,23 @@ async function issue(env: Env, grant: Grant, clientId: string, resource: string)
       resource,
       sqlTime(until),
     );
-  await env.DB.batch([
-    insert('access', await sha256(access), accessUntil),
+  const stmts = [
+    ...(claimed ? [claimStatement(env, claimed.table, claimed.hash)] : []),
+    insert('access', accessHash, accessUntil),
     insert('refresh', await sha256(refresh), Math.min(Date.now() + REFRESH_DAYS * 864e5, ends)),
-  ]);
+    ...(claimed?.dropAccess
+      ? [
+          q(
+            env,
+            "DELETE FROM oauth_tokens WHERE grant_id = ? AND kind = 'access' AND token_hash != ? AND changes() = 1",
+            grant.id,
+            accessHash,
+          ),
+        ]
+      : []),
+  ];
+  const results = await env.DB.batch(stmts);
+  if (claimed && (results[0]?.meta?.changes ?? 0) === 0) return null;
   return json(
     {
       access_token: `${ACCESS_PREFIX}${access}`,
@@ -843,14 +886,14 @@ async function readForm(request: Request): Promise<Form | null> {
  * @returns False if another request already used it. That counts as reuse even when it was only a race, because a
  *   legitimate client never sends the same value twice.
  */
+const claimStatement = (env: Env, table: 'oauth_codes' | 'oauth_tokens', hash: string): D1PreparedStatement =>
+  q(
+    env,
+    `UPDATE ${table} SET used_at = datetime('now') WHERE ${table === 'oauth_codes' ? 'code_hash' : 'token_hash'} = ? AND used_at IS NULL`,
+    hash,
+  );
 const claim = async (env: Env, table: 'oauth_codes' | 'oauth_tokens', hash: string): Promise<boolean> =>
-  ((
-    await q(
-      env,
-      `UPDATE ${table} SET used_at = datetime('now') WHERE ${table === 'oauth_codes' ? 'code_hash' : 'token_hash'} = ? AND used_at IS NULL`,
-      hash,
-    ).run()
-  ).meta.changes ?? 0) > 0;
+  ((await claimStatement(env, table, hash).run()).meta.changes ?? 0) > 0;
 
 /**
  * `POST /oauth/token`: exchanges an authorization code for tokens, or rotates a refresh token.
@@ -897,29 +940,35 @@ export async function token(request: Request, env: Env, idp: IdentityProvider): 
     if (!row || row.client_id !== client.id) return oauthError('invalid_grant', 'Unknown authorization code.');
     if (!okResource(f.get('resource'), row.resource))
       return oauthError('invalid_target', `resource must be ${row.resource}.`);
-    // Claimed before any other check, so a code can never be tried twice, not even with a different verifier.
-    if (row.used_at || !(await claim(env, 'oauth_codes', row.code_hash))) {
+    const codeReuse = async () => {
       await revokeGrant(env, row.grant_id, 'code_reuse');
       return oauthError('invalid_grant', 'This code was already used; the connection has been ended for safety.');
-    }
-    if (row.expires_at <= sqlTime(Date.now()))
-      return oauthError('invalid_grant', 'The authorization code has expired.');
+    };
+    if (row.used_at) return codeReuse();
+    // A code is never tried twice, not even with a different verifier: a check that fails burns it here, and a
+    // success claims it in the same batch that issues the tokens (issue), so a D1 failure there leaves it unused for
+    // the client's retry (66e6e847). It used to be claimed first, on its own.
+    const refuse = async (error: string, message: string) =>
+      (await claim(env, 'oauth_codes', row.code_hash)) ? oauthError(error, message) : codeReuse();
+    if (row.expires_at <= sqlTime(Date.now())) return refuse('invalid_grant', 'The authorization code has expired.');
     const sentRedirect = f.get('redirect_uri');
     if (sentRedirect && sentRedirect !== row.redirect_uri)
-      return oauthError('invalid_grant', 'redirect_uri doesn’t match the authorization request.');
+      return refuse('invalid_grant', 'redirect_uri doesn’t match the authorization request.');
     const verifier = f.get('code_verifier') || '';
     // RFC 7636 §4.1: 43 to 128 characters from the unreserved set.
     if (
       !/^[A-Za-z0-9._~-]{43,128}$/.test(verifier) ||
       b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))) !== row.code_challenge
     ) {
-      return oauthError('invalid_grant', 'PKCE verification failed.');
+      return refuse('invalid_grant', 'PKCE verification failed.');
     }
     const grant = await one<Grant>(env, 'SELECT * FROM oauth_grants WHERE id = ? AND revoked_at IS NULL', row.grant_id);
-    if (!grant) return oauthError('invalid_grant', 'This connection was revoked.');
+    if (!grant) return refuse('invalid_grant', 'This connection was revoked.');
     if (!(await resolveUser(grant.user_id, env, idp)))
-      return oauthError('invalid_grant', 'This account can no longer connect assistants.');
-    return issue(env, grant, client.id, row.resource);
+      return refuse('invalid_grant', 'This account can no longer connect assistants.');
+    return (
+      (await issue(env, grant, client.id, row.resource, { table: 'oauth_codes', hash: row.code_hash })) ?? codeReuse()
+    );
   }
 
   if (type === 'refresh_token') {
@@ -955,9 +1004,15 @@ export async function token(request: Request, env: Env, idp: IdentityProvider): 
       return oauthError('invalid_grant', 'This account can no longer connect assistants.');
     // Rotation: the used refresh token is kept (marked used, not deleted), so that a second use is recognised as
     // theft rather than as an unknown token.
-    if (!(await claim(env, 'oauth_tokens', row.token_hash))) return reuse();
-    await q(env, "DELETE FROM oauth_tokens WHERE grant_id = ? AND kind = 'access'", grant.id).run();
-    return issue(env, grant, client.id, row.resource);
+    // Claimed, the old access tokens dropped and the new pair written in one batch (issue): a D1 failure leaves the
+    // refresh token unused for the client's retry (66e6e847); losing the claim to another request is reuse.
+    return (
+      (await issue(env, grant, client.id, row.resource, {
+        table: 'oauth_tokens',
+        hash: row.token_hash,
+        dropAccess: true,
+      })) ?? reuse()
+    );
   }
   return oauthError('unsupported_grant_type', 'grant_type must be authorization_code or refresh_token.');
 }

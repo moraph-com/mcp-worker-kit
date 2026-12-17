@@ -13,6 +13,7 @@ import {
   REDIRECT,
   authorizeFlow,
   connect,
+  devLogin,
   exchange,
   form,
   mcp,
@@ -181,6 +182,42 @@ describe('authorization code with PKCE', () => {
   });
 
   // RFC 6749 §4.1.2: a replayed code means it leaked, so every token issued from it is revoked too.
+  // (66e6e847) the code is claimed in the batch that issues the tokens: a D1 failure there leaves it for the retry
+  it('a D1 failure while issuing leaves the code working for the retry, and the connection open', async () => {
+    const k = setup();
+    const c = await registerClient(k);
+    const { verifier, challenge } = await pkce();
+    const code = (await authorizeFlow(k, c.client_id, challenge)).get('code')!;
+    const batch = k.db.batch.bind(k.db);
+    let failed = 0;
+    (k.db as any).batch = async (stmts: any[]) => {
+      if (!failed && stmts.some((s) => /INSERT INTO oauth_tokens/.test(s.sql))) {
+        failed++;
+        throw new Error('D1_ERROR: Network connection lost.');
+      }
+      return batch(stmts);
+    };
+    const first = await exchange(k, c.client_id, code, verifier).catch(() => null);
+    assert.equal(failed, 1, 'the batch failed once');
+    assert.ok(!first || first.status >= 500, 'the failed exchange is a server error');
+    const retry = await exchange(k, c.client_id, code, verifier);
+    assert.equal(retry.status, 200, await retry.clone().text());
+    assert.equal(k.rows('SELECT revoked_by FROM oauth_grants')[0].revoked_by, null, 'the grant is not revoked');
+    // and the code is spent now: a third use is reuse, as before
+    assert.equal((await exchange(k, c.client_id, code, verifier)).status, 400);
+  });
+
+  // (66e6e847) a failed check still burns the code: it can't be tried again with another verifier
+  it('a code that fails PKCE is spent: the right verifier afterwards is refused', async () => {
+    const k = setup();
+    const c = await registerClient(k);
+    const { verifier, challenge } = await pkce();
+    const code = (await authorizeFlow(k, c.client_id, challenge)).get('code')!;
+    const wrong = await exchange(k, c.client_id, code, 'x'.repeat(43));
+    assert.equal(wrong.status, 400);
+    assert.equal((await exchange(k, c.client_id, code, verifier)).status, 400);
+  });
+
   it('revokes the grant when a code is used twice', async () => {
     const k = setup();
     const c = await registerClient(k);
@@ -314,6 +351,30 @@ describe('refresh tokens', () => {
     assert.equal(k.rows('SELECT revoked_by FROM oauth_grants')[0].revoked_by, 'refresh_reuse');
   });
 
+  // (66e6e847) a D1 failure while the new pair is written used to leave the refresh token marked used with no new
+  // one: the client's retry was taken for theft and ended the connection. Claim, drop and insert are one batch now.
+  it('a D1 failure mid-refresh leaves the refresh token working for the retry, and the connection open', async () => {
+    const k = setup();
+    const t = await connect(k);
+    const batch = k.db.batch.bind(k.db);
+    let failed = 0;
+    (k.db as any).batch = async (stmts: any[]) => {
+      if (!failed && stmts.some((s) => /INSERT INTO oauth_tokens/.test(s.sql))) {
+        failed++;
+        throw new Error('D1_ERROR: Network connection lost.');
+      }
+      return batch(stmts);
+    };
+    const first = await refresh(k, t.clientId, t.refresh_token).catch(() => null);
+    assert.equal(failed, 1, 'the batch failed once');
+    assert.ok(!first || first.status >= 500, 'the failed refresh is a server error');
+    const retry = await refresh(k, t.clientId, t.refresh_token);
+    assert.equal(retry.status, 200, await retry.clone().text());
+    const n = (await retry.json()) as any;
+    assert.equal((await mcp(k, '/mcp', 'ping', {}, n.access_token)).status, 200);
+    assert.equal(k.rows('SELECT revoked_by FROM oauth_grants')[0].revoked_by, null, 'the grant is not revoked');
+  });
+
   it("refuses another client's refresh token", async () => {
     const k = setup();
     const t = await connect(k);
@@ -355,6 +416,74 @@ describe('daily clean-up', () => {
     await worker.scheduled({} as ScheduledController, k.env);
     assert.equal(k.rows('SELECT * FROM oauth_tokens').length, 0);
     assert.equal(k.rows("SELECT * FROM tool_calls WHERE tool = 'old'").length, 0);
+  });
+});
+
+// (274da983) The request used to be deleted before the grant and code were written, in a statement of its own: a failed
+// write left the person a misleading "expired" page and no way to press Allow again.
+describe('approving a connection request', () => {
+  async function pending(k: ReturnType<typeof setup>) {
+    const c = await registerClient(k);
+    const { challenge } = await pkce();
+    const qs = new URLSearchParams({
+      response_type: 'code',
+      client_id: c.client_id,
+      redirect_uri: REDIRECT,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state: 'xyz',
+      scope: 'read',
+      resource: `${ORIGIN}/mcp`,
+    });
+    const a = await k.call(`/oauth/authorize?${qs}`);
+    const cookie = `${a.headers.getSetCookie()[0].split(';')[0]}; ${await devLogin(k)}`;
+    const next = a.headers.get('location')!;
+    const approve = () =>
+      k.call(next, {
+        ...form({ decision: 'approve' }),
+        headers: { 'content-type': 'application/x-www-form-urlencoded', origin: ORIGIN, cookie },
+      });
+    return { approve };
+  }
+
+  it('keeps the request when saving the approval fails, so Allow works when pressed again', async () => {
+    const k = setup();
+    const { approve } = await pending(k);
+    k.db.sqlite.exec(
+      "CREATE TRIGGER fail_grant BEFORE INSERT ON oauth_grants BEGIN SELECT RAISE(ABORT, 'D1_ERROR: storage busy'); END;",
+    );
+    await assert.rejects(approve());
+    assert.equal(k.rows('SELECT * FROM oauth_requests').length, 1, 'the request is still there');
+    assert.equal(k.rows('SELECT * FROM oauth_grants').length, 0);
+    k.db.sqlite.exec('DROP TRIGGER fail_grant');
+    const res = await approve();
+    assert.equal(res.status, 302);
+    assert.ok(new URL(res.headers.get('location')!).searchParams.get('code'));
+    assert.equal(k.rows('SELECT * FROM oauth_requests').length, 0);
+    assert.equal(k.rows('SELECT * FROM oauth_codes').length, 1);
+  });
+
+  it('is single use: Allow pressed again after it worked finds nothing, and issues no second code', async () => {
+    const k = setup();
+    const { approve } = await pending(k);
+    assert.equal((await approve()).status, 302);
+    const again = await approve();
+    assert.match(await again.text(), /expired or was started in another browser/);
+    assert.equal(k.rows('SELECT * FROM oauth_grants').length, 1);
+    assert.equal(k.rows('SELECT * FROM oauth_codes').length, 1);
+  });
+
+  it('two approvals at once issue one grant and one code', async () => {
+    const k = setup(undefined, { latency: true });
+    const { approve } = await pending(k);
+    const both = await Promise.all([approve(), approve()]);
+    assert.deepEqual(
+      both.map((r) => r.status).sort(),
+      [302, 400],
+      'one approval wins; the other is told the request has expired',
+    );
+    assert.equal(k.rows('SELECT * FROM oauth_grants').length, 1);
+    assert.equal(k.rows('SELECT * FROM oauth_codes').length, 1);
   });
 });
 
