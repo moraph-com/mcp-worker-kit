@@ -13,6 +13,7 @@ import {
   REDIRECT,
   authorizeFlow,
   connect,
+  devLogin,
   exchange,
   form,
   mcp,
@@ -415,6 +416,74 @@ describe('daily clean-up', () => {
     await worker.scheduled({} as ScheduledController, k.env);
     assert.equal(k.rows('SELECT * FROM oauth_tokens').length, 0);
     assert.equal(k.rows("SELECT * FROM tool_calls WHERE tool = 'old'").length, 0);
+  });
+});
+
+// (274da983) The request used to be deleted before the grant and code were written, in a statement of its own: a failed
+// write left the person a misleading "expired" page and no way to press Allow again.
+describe('approving a connection request', () => {
+  async function pending(k: ReturnType<typeof setup>) {
+    const c = await registerClient(k);
+    const { challenge } = await pkce();
+    const qs = new URLSearchParams({
+      response_type: 'code',
+      client_id: c.client_id,
+      redirect_uri: REDIRECT,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state: 'xyz',
+      scope: 'read',
+      resource: `${ORIGIN}/mcp`,
+    });
+    const a = await k.call(`/oauth/authorize?${qs}`);
+    const cookie = `${a.headers.getSetCookie()[0].split(';')[0]}; ${await devLogin(k)}`;
+    const next = a.headers.get('location')!;
+    const approve = () =>
+      k.call(next, {
+        ...form({ decision: 'approve' }),
+        headers: { 'content-type': 'application/x-www-form-urlencoded', origin: ORIGIN, cookie },
+      });
+    return { approve };
+  }
+
+  it('keeps the request when saving the approval fails, so Allow works when pressed again', async () => {
+    const k = setup();
+    const { approve } = await pending(k);
+    k.db.sqlite.exec(
+      "CREATE TRIGGER fail_grant BEFORE INSERT ON oauth_grants BEGIN SELECT RAISE(ABORT, 'D1_ERROR: storage busy'); END;",
+    );
+    await assert.rejects(approve());
+    assert.equal(k.rows('SELECT * FROM oauth_requests').length, 1, 'the request is still there');
+    assert.equal(k.rows('SELECT * FROM oauth_grants').length, 0);
+    k.db.sqlite.exec('DROP TRIGGER fail_grant');
+    const res = await approve();
+    assert.equal(res.status, 302);
+    assert.ok(new URL(res.headers.get('location')!).searchParams.get('code'));
+    assert.equal(k.rows('SELECT * FROM oauth_requests').length, 0);
+    assert.equal(k.rows('SELECT * FROM oauth_codes').length, 1);
+  });
+
+  it('is single use: Allow pressed again after it worked finds nothing, and issues no second code', async () => {
+    const k = setup();
+    const { approve } = await pending(k);
+    assert.equal((await approve()).status, 302);
+    const again = await approve();
+    assert.match(await again.text(), /expired or was started in another browser/);
+    assert.equal(k.rows('SELECT * FROM oauth_grants').length, 1);
+    assert.equal(k.rows('SELECT * FROM oauth_codes').length, 1);
+  });
+
+  it('two approvals at once issue one grant and one code', async () => {
+    const k = setup(undefined, { latency: true });
+    const { approve } = await pending(k);
+    const both = await Promise.all([approve(), approve()]);
+    assert.deepEqual(
+      both.map((r) => r.status).sort(),
+      [302, 400],
+      'one approval wins; the other is told the request has expired',
+    );
+    assert.equal(k.rows('SELECT * FROM oauth_grants').length, 1);
+    assert.equal(k.rows('SELECT * FROM oauth_codes').length, 1);
   });
 });
 
