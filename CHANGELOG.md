@@ -7,6 +7,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `audit_log` (admins) filters by `kind` (`tool`, `prompt` or `resource`) and `failed_only`, so a reviewer can list
+  just the refusals and failures, or just the resource reads.
 - `npm run smoke -- <url>` checks a deployed server without signing in: the home page, both OAuth metadata documents,
   `initialize`, the public tools, resources and prompts on `/public`, and the 401 sign-in challenge on `/mcp`. It
   prints a ✓ or ✗ for each with what was wrong, exits 1 on any failure, and creates nothing.

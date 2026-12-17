@@ -442,6 +442,33 @@ describe('audit of refusals', () => {
   });
 });
 
+describe('audit_log filters', () => {
+  it('shows only one kind of row, or only failures, when asked', async () => {
+    const k = setup();
+    const admin = await connect(k, { admin: true, name: 'Ada' });
+    const add = k.db.sqlite.prepare('INSERT INTO tool_calls (tool, ok, error, ms) VALUES (?, ?, ?, 1)');
+    add.run('search_notes', 1, null);
+    add.run('create_note', 0, 'Refused.');
+    add.run('prompt:find_notes', 1, null);
+    add.run('resource:note', 0, 'Not found.');
+    const log = async (args: Record<string, unknown>) => {
+      const r = await mcp(k, '/mcp', 'tools/call', { name: 'audit_log', arguments: args }, admin.access_token);
+      return (r.body.result.structuredContent.calls as { tool: string }[]).map((c) => c.tool);
+    };
+    assert.deepEqual(await log({ kind: 'resource' }), ['resource:note']);
+    assert.deepEqual(await log({ kind: 'prompt' }), ['prompt:find_notes']);
+    // Tool rows only: the earlier audit_log calls are tool rows too, so compare the inserted ones.
+    assert.deepEqual(
+      (await log({ kind: 'tool' })).filter((t) => t !== 'audit_log'),
+      ['create_note', 'search_notes'],
+    );
+    assert.deepEqual(await log({ failed_only: true }), ['resource:note', 'create_note']);
+    assert.deepEqual(await log({ kind: 'tool', failed_only: true }), ['create_note']);
+    const bad = await mcp(k, '/mcp', 'tools/call', { name: 'audit_log', arguments: { kind: 'x' } }, admin.access_token);
+    assert.equal(bad.body.result.isError, true);
+  });
+});
+
 describe('Origin check (MCP transports, "Security Warning")', () => {
   const ping = { jsonrpc: '2.0', id: 1, method: 'ping' };
 
