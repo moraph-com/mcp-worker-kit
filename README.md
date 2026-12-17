@@ -56,7 +56,7 @@ The kit is published by Fusion Center Labs, the open-source work of the [Moraph 
 ```
 src/                 Worker source (routes, MCP endpoint, OAuth server, identity providers, config, utilities)
 src/tools/           Tool type, argument checking, example tools and the tool list
-migrations/          D1 schema (0001_init.sql), with what each column is for
+migrations/          D1 schema (0001_init.sql, then 0002_...), with what each column is for
 test/                node:test suites for OAuth, MCP, identity and validation, plus the in-memory D1 stand-in
 .github/             CI workflow, Dependabot config, issue forms and PR template
 wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate limiter
@@ -67,11 +67,13 @@ wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate
 | `src/index.ts`             | Routes, the `Origin` check, the optional rate limiter, the daily clean-up cron           |
 | `src/mcp.ts`               | JSON-RPC over Streamable HTTP (stateless JSON), `toolsFor()`, the audit record           |
 | `src/oauth.ts`             | The authorization server and `authenticate()`                                            |
+| `src/clientmeta.ts`        | Client ID Metadata Documents: which URLs may be fetched, the fetch, the document's rules |
 | `src/identity.ts`          | `IdentityProvider`, Cloudflare Access, the development sign-in                           |
 | `src/tools/`               | Tool type, argument checking (`validate.ts`), example tools, the tool list               |
 | `src/config.ts`            | Server name, scopes, instructions sent to assistants, every lifetime and limit           |
 | `src/util.ts`              | Hashing, the byte-capped body reader, per-network keys, JSON and strict-CSP HTML helpers |
 | `migrations/0001_init.sql` | Tables, with what each column is for                                                     |
+| `migrations/0002_*.sql`    | Later changes: `0002` adds when a fetched client metadata document expires               |
 
 ## Getting started
 
@@ -212,6 +214,11 @@ sequenceDiagram
   time, even when the provider can't be asked directly (Cloudflare Access can't).
 - **The consent step is tied to one browser.** An authorization request only continues in the browser that started
   it (an `HttpOnly`, `__Host-` cookie). The approval form checks `Origin`.
+- **Client metadata documents are fetched carefully.** A URL `client_id` must be https with a path, on a host name
+  (never an IP address, `localhost` or this server itself), with no user name, password, fragment or dot segments.
+  The fetch follows no redirects, stops after 5 seconds or 5 KB, and the document's own `client_id` must equal the URL
+  exactly. A new one counts against the network's registration limit. The consent screen shows the URL's host, which
+  the client can't fake, as well as the name the document gives.
 - **Redirects are strict.** Redirect URIs must match a registered one exactly. The one exception is the port of a
   loopback http URI, which native apps choose at run time (RFC 8252). URIs can be https, loopback http or a desktop-app
   scheme, never `javascript:`, `data:` or fragments. Registration is open, so the server never redirects anyone to an
@@ -327,8 +334,12 @@ export const listInvoices: Tool = {
   and results cover most uses of a remote server. Add a Durable Object if you need sessions.
 - The `MCP-Protocol-Version` header is checked on every request, and an unknown version gets 400. JSON-RPC batches are
   accepted only for protocol versions before 2025-06-18, which removed them.
-- Clients connect through dynamic client registration. Client ID Metadata Documents, which MCP 2025-11-25 also
-  describes, aren't supported yet.
+- Clients connect through dynamic client registration, or with a Client ID Metadata Document: a `client_id` that is
+  an https URL whose document lists the client's redirect URIs (MCP 2025-11-25). Such a client must be public
+  (`token_endpoint_auth_method` `none`); `private_key_jwt` isn't supported. A fetched document is used until its
+  `Cache-Control: max-age` runs out (kept between one minute and one day, an hour when it says nothing), so a client's
+  new redirect URIs work within that time. Tokens already issued keep working if the document is later removed, until
+  the connection ends.
 - A read-only connection that calls a write tool gets HTTP 403 with a `WWW-Authenticate` step-up challenge
   (`error="insufficient_scope"`, `scope="read write"`), and the tool doesn't run. Inside a batch (protocol
   versions before 2025-06-18) the refusal is a tool error instead, because one HTTP status can't answer for every

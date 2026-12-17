@@ -10,6 +10,7 @@
  * | `/.well-known/oauth-protected-resource`   | Protected Resource Metadata, RFC 9728                        |
  * | `/.well-known/oauth-authorization-server` | Authorization Server Metadata, RFC 8414                      |
  * | `POST /oauth/register`                    | Dynamic Client Registration, RFC 7591                        |
+ * | `client_id` that is an https URL          | Client ID Metadata Documents (`clientmeta.ts`)               |
  * | `GET /oauth/authorize`                    | Authorization code + PKCE S256 (RFC 7636), RFC 8707 resource |
  * | `GET/POST /oauth/continue`                | Sign-in (`identity.ts`) and the consent screen               |
  * | `POST /oauth/token`                       | Code exchange and refresh-token rotation                     |
@@ -58,6 +59,7 @@ import {
   SERVER,
   UNUSED_CLIENT_DAYS,
 } from './config.ts';
+import { fetchClientMetadata, isUrlClientId, MetadataError } from './clientmeta.ts';
 import type { Env } from './env.ts';
 import { resolveUser, type IdentityProvider, type User } from './identity.ts';
 import {
@@ -170,6 +172,7 @@ export function authServer(url: URL): Response {
       scopes_supported: SCOPE_LIST,
       service_documentation: `${o}/`,
       authorization_response_iss_parameter_supported: true,
+      client_id_metadata_document_supported: true,
     },
     200,
     { 'cache-control': 'public, max-age=3600' },
@@ -268,11 +271,72 @@ interface Client {
   redirect_uris: string;
   secret_hash: string | null;
 }
-/** A registered client by id, or null. The format is checked first, so junk never reaches the database. */
+/**
+ * A known client by id, or null: a registered one (`client_<hex>`), or one whose metadata document was fetched before
+ * (an https URL, see {@link resolveClient}). The format is checked first, so junk never reaches the database. Nothing
+ * is fetched here: the token and revocation endpoints only ever see clients that went through `/oauth/authorize`.
+ */
 const clientBy = (env: Env, id: string | null): Promise<Client | null> =>
-  id && /^client_[0-9a-f]{32}$/.test(id)
+  id && (/^client_[0-9a-f]{32}$/.test(id) || (isUrlClientId(id) && id.length <= 500))
     ? one<Client>(env, 'SELECT id, name, redirect_uris, secret_hash FROM oauth_clients WHERE id = ?', id)
     : Promise.resolve(null);
+
+/**
+ * The client for an authorization request: a registered one, or, when `client_id` is an https URL, the one its Client
+ * ID Metadata Document describes (MCP 2025-11-25 authorization, `src/clientmeta.ts`).
+ *
+ * A fetched document is stored as an `oauth_clients` row with the URL as its id, so the rest of the flow (consent,
+ * grants, tokens, clean-up) is the same for both kinds. The row is used until `metadata_expires_at`, then the document
+ * is fetched again, so a client that changes its redirect URIs is seen within the cache time (at most a day). A client
+ * seen for the first time counts against the network's registration limit, as a registration would: each one costs
+ * the server a fetch.
+ *
+ * @returns The client, or a sentence saying why there is none, for the error page.
+ */
+async function resolveClient(request: Request, env: Env, url: URL, id: string | null): Promise<Client | string> {
+  const unknown = 'The assistant isn’t registered with this server (unknown client_id).';
+  if (!isUrlClientId(id)) return (await clientBy(env, id)) ?? unknown;
+  const row = await one<Client & { metadata_expires_at: string | null }>(
+    env,
+    'SELECT id, name, redirect_uris, secret_hash, metadata_expires_at FROM oauth_clients WHERE id = ?',
+    id,
+  );
+  if (row?.metadata_expires_at && row.metadata_expires_at > sqlTime(Date.now())) return row;
+  const net = await networkKey(request, env);
+  if (!row) {
+    const recent = await one<{ n: number }>(
+      env,
+      'SELECT COUNT(*) AS n FROM oauth_clients WHERE network_hash = ? AND created_at > ?',
+      net,
+      sqlTime(Date.now() - 3600e3),
+    );
+    if ((recent?.n ?? 0) >= REGISTRATIONS_PER_HOUR)
+      return 'Too many new assistants from your network. Wait a while and try again.';
+  }
+  let m;
+  try {
+    m = await fetchClientMetadata(id, url.hostname, okRedirect);
+  } catch (e) {
+    if (e instanceof MetadataError) return e.message;
+    throw e;
+  }
+  const expires = sqlTime(Date.now() + m.cacheSeconds * 1000);
+  // A registered client can't have a URL id, so the conflict is only ever an earlier fetch of this same document.
+  await q(
+    env,
+    `INSERT INTO oauth_clients (id, name, redirect_uris, secret_hash, uri, network_hash, metadata_expires_at)
+     VALUES (?, ?, ?, NULL, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET name = excluded.name, redirect_uris = excluded.redirect_uris, uri = excluded.uri,
+       metadata_expires_at = excluded.metadata_expires_at`,
+    m.id,
+    m.name,
+    JSON.stringify(m.redirectUris),
+    m.uri,
+    net,
+    expires,
+  ).run();
+  return { id: m.id, name: m.name, redirect_uris: JSON.stringify(m.redirectUris), secret_hash: null };
+}
 
 const AUTH_METHODS = ['none', 'client_secret_post', 'client_secret_basic'];
 const GRANT_TYPES = ['authorization_code', 'refresh_token'];
@@ -447,8 +511,8 @@ interface Pending {
  */
 export async function authorize(request: Request, env: Env, url: URL): Promise<Response> {
   const sp = url.searchParams;
-  const client = await clientBy(env, sp.get('client_id'));
-  if (!client) return errorPage('The assistant isn’t registered with this server (unknown client_id).');
+  const client = await resolveClient(request, env, url, sp.get('client_id'));
+  if (typeof client === 'string') return errorPage(client);
   const redirectUri = sp.get('redirect_uri') || '';
   const uris = JSON.parse(client.redirect_uris) as string[];
   // redirect_uri may be left out only when exactly one is registered (RFC 6749 §3.1.2.3).
@@ -615,10 +679,14 @@ export async function continueAuth(request: Request, env: Env, url: URL, idp: Id
   // URIs prove nothing about who the client is (MCP authorization, "Localhost Redirect URI Risks").
   const local = isLoopback(dest) || (dest.protocol !== 'https:' && dest.protocol !== 'http:');
   const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+  // A client known by its metadata document's address: show that address's host, which the client can't fake (MCP
+  // authorization asks for it to be shown prominently). Its name is only what the document says.
+  const idHost = isUrlClientId(client.id) ? new URL(client.id).hostname : null;
   return page(
     'Approve',
     `<p class="small">${esc(SERVER.title)}</p><h1>Allow ${esc(client.name)} to use your account?</h1>
-<p>Signed in as <strong>${esc(user.name)}</strong>${user.email && user.email !== user.name ? ` (${esc(user.email)})` : ''}.</p>
+${idHost ? `<p>It identifies itself as <strong>${esc(idHost)}</strong>.</p>
+` : ''}<p>Signed in as <strong>${esc(user.name)}</strong>${user.email && user.email !== user.name ? ` (${esc(user.email)})` : ''}.</p>
 ${local ? `<p class="warn">This assistant runs on your own computer (it returns to <strong>${esc(destination(p.redirect_uri))}</strong>). Only continue if you started connecting it yourself just now.</p>` : ''}
 <form method="post" action="${esc(next)}">
 <p><strong>It will be able to:</strong></p><ul><li>${esc(SCOPES.read)}</li></ul>

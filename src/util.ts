@@ -162,7 +162,7 @@ export const safeNext = (next: unknown): string => {
 };
 
 /**
- * Reads the request body as UTF-8 text, at most `max` bytes.
+ * Reads the request body (or a fetched response's) as UTF-8 text, at most `max` bytes.
  *
  * `request.text()`, `.json()` and `.formData()` buffer the whole body before you can look at its size. Cloudflare
  * accepts bodies of 100 MB or more, while an isolate has 128 MB of memory. This reader gives up as soon as either the
@@ -171,7 +171,7 @@ export const safeNext = (next: unknown): string => {
  *
  * @returns The text, `''` when there's no body, or `null` when the body is larger than `max`.
  */
-export async function readBody(request: Request, max: number): Promise<string | null> {
+export async function readBody(request: Request | Response, max: number): Promise<string | null> {
   const declared = Number(request.headers.get('content-length'));
   if (declared > max) return null;
   if (!request.body) return '';
