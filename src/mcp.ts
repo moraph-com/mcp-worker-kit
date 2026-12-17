@@ -2,7 +2,7 @@
  * @file The MCP endpoint: JSON-RPC 2.0 over Streamable HTTP, stateless, answering in JSON.
  *
  * `index.ts` routes `/public` (anonymous) and `/mcp` (after `oauth.authenticate`) here. This file decides what each
- * caller may see and do, runs tools, and writes the audit trail.
+ * caller may see and do, runs tools, builds prompts, reads resources, answers completions, and writes the audit trail.
  *
  * ## Transport (MCP 2025-11-25, basic/transports)
  *
@@ -22,6 +22,11 @@
  * {@link toolsFor} is the **only** place that decides which tools a caller may use. `tools/list` shows exactly that
  * list, and `tools/call` re-checks against it, so a hidden tool can't be called by guessing its name.
  *
+ * Prompts ({@link promptsFor}) and resources ({@link resourcesFor}) follow the same `access` rules. A hidden prompt,
+ * resource or template gets the same answer as a missing one, in `prompts/get`, `resources/read` and
+ * `completion/complete` alike. A resource URI is matched against every resource before access is checked, so a hidden
+ * resource's URI is never served by another template that happens to fit it.
+ *
  * When the only thing standing between a signed-in caller and a tool is the `write` scope (asked {@link toolsFor}
  * again with `write` added), `tools/call` answers HTTP 403 with a `WWW-Authenticate: Bearer error="insufficient_scope"`
  * step-up challenge (MCP 2025-11-25 authorization, "Scope Challenge Handling"), so the client can ask the person for
@@ -30,9 +35,10 @@
  *
  * ## Audit trail
  *
- * Every `tools/call` writes one `tool_calls` row: who, which tool, whether it worked, how long it took, and for a
- * failure, the message. That includes refusals, because denied attempts are what a reviewer looks for. The row never
- * holds arguments or results, which can contain anything the person typed. That's why schema failures are recorded
+ * Every `tools/call`, `prompts/get` and `resources/read` writes one `tool_calls` row: who, which tool (or
+ * `prompt:<name>`, `resource:<name>`), whether it worked, how long it took, and for a failure, the message. Completions
+ * arrive on every keystroke and aren't recorded. That includes refusals, because denied attempts are what a reviewer looks for. The row never
+ * holds arguments, resource URIs or results, which can contain anything the person typed. That's why schema failures are recorded
  * with a fixed message instead of the validator's text, which can quote the caller's argument names.
  */
 import { PROTOCOLS, SERVER, instructions } from './config.ts';
