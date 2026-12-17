@@ -36,7 +36,8 @@ The kit is published by Fusion Center Labs, the open-source work of the [Moraph 
 - **Arguments checked before tools run.** Each tool's `inputSchema` is enforced, so a tool only ever sees arguments that
   fit it. Mistakes go back to the assistant as a message it can act on.
 - **Every call recorded, never its contents.** `tool_calls` keeps who, which tool, the outcome and the time taken,
-  refusals included. It never stores arguments, results or anything else the caller typed.
+  refusals included. Prompt requests and resource reads are recorded the same way, as `prompt:<name>` and
+  `resource:<name>`. It never stores arguments, addresses, results or anything else the caller typed.
 - **Small and dependency-free.** TypeScript, D1 and no runtime dependencies. It's small enough to read in one
   sitting, and every module explains its design decisions with the RFC or MCP spec section behind them.
 - **Example tools.** `server_time`, `search_notes`, `create_note`, `audit_log`, `my_connections` and `revoke_connection` (`src/tools/examples.ts`).
@@ -244,8 +245,8 @@ sequenceDiagram
   sign-ins (60 per 15 minutes) are limited per network, which means an IPv4 address or an IPv6 /64. The optional
   `RATE_LIMITER` binding covers every anonymous endpoint per network, and signed-in `/mcp` requests per connection,
   so one busy assistant can't slow down others that share its network.
-- **Calls are audited without their contents.** `tool_calls` records refusals and failures with the message the
-  assistant saw. For argument errors, which can quote what was typed, it records a fixed message instead. The cron
+- **Calls are audited without their contents.** `tool_calls` records tool calls, prompt requests and resource reads,
+  with refusals and failures and the message the assistant saw. For argument errors, which can quote what was typed, it records a fixed message instead. The cron
   job removes rows after 13 months.
 
 #### What assistants can't do: keep it that way

@@ -99,7 +99,7 @@ export const EXAMPLE_TOOLS: Tool[] = [
     name: 'audit_log',
     title: 'Audit log',
     description:
-      'Recent tool calls on this server: who, which tool, outcome and time taken (never arguments or results). Admins only.',
+      'Recent tool calls, prompt requests (prompt:<name>) and resource reads (resource:<name>) on this server: who, which one, outcome and time taken (never arguments, addresses or results). Admins only.',
     inputSchema: {
       type: 'object',
       properties: { limit: { type: 'integer', minimum: 1, maximum: 50 } },
