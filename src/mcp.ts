@@ -114,17 +114,20 @@ export function resourcesFor(user: User | null): { resources: Resource[]; templa
 }
 
 /**
- * Reads the resource at `uri` for this caller: a fixed resource first, then the first template the URI fits. Each read
- * is recorded under `resource:<name>`, never with its URI. A URI that fits nothing visible, and a template read that
- * finds nothing, both answer "not found", so a hidden resource can't be told from a missing one.
+ * Reads the resource at `uri` for this caller.
+ *
+ * The URI is matched against every resource, visible or not (a fixed resource first, then templates in list order),
+ * and only then is `access` checked. So a URI belonging to a hidden resource is refused, never served by some other
+ * template that also fits it. A hidden resource, a URI that fits nothing, and a template read that finds nothing all
+ * answer "not found", so a hidden resource can't be told from a missing one. Each read and each refusal is recorded
+ * under `resource:<name>`, never with its URI.
  */
 async function readResource(c: ToolContext, uri: string): Promise<object> {
-  const { resources, templates } = resourcesFor(c.user);
-  const fixed = resources.find((r) => r.uri === uri);
+  const fixed = RESOURCES.find((r) => r.uri === uri);
   let found: { def: Resource | ResourceTemplate; vars: Record<string, string> | null } | null = fixed
     ? { def: fixed, vars: null }
     : null;
-  for (const t of templates) {
+  for (const t of RESOURCE_TEMPLATES) {
     if (found) break;
     const vars = matchTemplate(t.uriTemplate, uri);
     if (vars) found = { def: t, vars };
@@ -132,6 +135,10 @@ async function readResource(c: ToolContext, uri: string): Promise<object> {
   if (!found) return { error: RESOURCE_NOT_FOUND };
   const started = Date.now();
   const { def, vars } = found;
+  if (!admits(def.access, c.user)) {
+    audit(c, `resource:${def.name}`, 'Not available to this account.', started);
+    return { error: RESOURCE_NOT_FOUND };
+  }
   let out: ResourceText | null;
   try {
     out = vars ? await (def as ResourceTemplate).read(c, vars) : await (def as Resource).read(c);

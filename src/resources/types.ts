@@ -6,8 +6,12 @@
  *
  * - **A resource** has one fixed URI (`kit://server/about`) and is listed by `resources/list`.
  * - **A resource template** has a URI template with variables (`note://{id}`), listed by `resources/templates/list`.
- *   Any URI that fits it is read through it. Only simple `{name}` variables are supported (RFC 6570 level 1), and each
- *   one matches a single path segment: never a `/`.
+ *   Any URI that fits it is read through it. Only simple `{name}` variables are supported (RFC 6570 level 1), each
+ *   one matches a single path segment (never a `/`), and two variables must have a `/` between them
+ *   ({@link templateProblem}).
+ *
+ * A URI is matched against every resource before `access` is checked (`readResource` in `mcp.ts`): a fixed resource
+ * first, then templates in list order. Keep templates from overlapping, or list the narrower one first.
  *
  * `access` works as it does for tools and prompts. A resource or template that reads data must scope every query to
  * `c.user`. Reads are recorded in the audit trail like tool calls, under `resource:<name>`, never with the URI.
@@ -50,6 +54,25 @@ export interface ResourceTemplate extends Common {
   read(c: ToolContext, vars: Record<string, string>): Promise<ResourceText | null>;
 }
 
+/**
+ * Why a URI template can't be used, or null if it can. Checked at startup (`resources/index.ts`).
+ *
+ * Two variables must be separated by a `/`. Each variable matches one path segment, so with a `/` between them a
+ * failed match gives up quickly. Without one (`{year}-{month}`), a long URI that doesn't fit can take seconds of
+ * backtracking, long enough to use up a Worker's CPU time on one request.
+ */
+export function templateProblem(template: string): string | null {
+  const parts = template.split(/(\{[A-Za-z0-9_]+\})/);
+  const names = parts.filter((p) => /^\{[A-Za-z0-9_]+\}$/.test(p)).map((p) => p.slice(1, -1));
+  if (parts.some((p) => /[{}]/.test(p) && !/^\{[A-Za-z0-9_]+\}$/.test(p)))
+    return 'only simple {name} variables are supported';
+  if (!names.length) return 'it has no variables (make it a resource)';
+  if (new Set(names).size !== names.length) return 'a variable name is repeated';
+  for (let i = 2; i < parts.length - 1; i += 2)
+    if (!parts[i].includes('/')) return 'two variables need a / between them';
+  return null;
+}
+
 const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -70,7 +93,7 @@ export function matchTemplate(template: string, uri: string): Record<string, str
     .join('');
   const found = new RegExp(`^${pattern}$`).exec(uri);
   if (!found) return null;
-  const vars: Record<string, string> = {};
+  const vars = Object.create(null) as Record<string, string>;
   try {
     names.forEach((n, i) => (vars[n] = decodeURIComponent(found[i + 1])));
   } catch {

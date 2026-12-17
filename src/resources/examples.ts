@@ -2,14 +2,13 @@
  * @file Example resources. Replace them with your own, or leave both lists empty: the server then doesn't offer
  * resources at all.
  *
- * - `kit://server/about` (public): a short description of the server, built from the tool and prompt lists, so an
- *   assistant can read what the server is for.
+ * - `kit://server/about` (public): a short description of the server, built from the tools and prompts this caller
+ *   may use (`toolsFor`, `promptsFor`), so an assistant can read what the server is for. It never names a tool the
+ *   caller can't see.
  * - `note://{id}` (public): one note in full, by the id `search_notes` returns. Like `search_notes`, anyone can read a
  *   public note and a signed-in person can also read their own. Someone else's private note is "not found".
  */
 import { SERVER } from '../config.ts';
-import { PROMPTS } from '../prompts/index.ts';
-import { TOOLS } from '../tools/index.ts';
 import { one } from '../util.ts';
 import type { Resource, ResourceTemplate } from './types.ts';
 
@@ -21,11 +20,13 @@ export const EXAMPLE_RESOURCES: Resource[] = [
     description: 'What this server is for and how assistants should use it.',
     mimeType: 'text/markdown',
     access: 'public',
-    async read() {
+    async read(c) {
+      // Imported when read, not at startup: mcp.ts imports this file, so a static import would be a cycle.
+      const { promptsFor, toolsFor } = await import('../mcp.ts');
       const list = (items: { name: string; description: string }[]) =>
         items.map((i) => `- \`${i.name}\`: ${i.description}`).join('\n');
       return {
-        text: `# ${SERVER.title}\n\nA Model Context Protocol server (version ${SERVER.version}).\n\n## Tools\n\n${list(TOOLS)}\n\n## Prompts\n\n${list(PROMPTS) || 'None.'}\n\nTools and prompts you can't use aren't offered to you. Every tool call is recorded, never its contents.\n`,
+        text: `# ${SERVER.title}\n\nA Model Context Protocol server (version ${SERVER.version}).\n\n## Tools\n\n${list(toolsFor(c.user, c.scopes))}\n\n## Prompts\n\n${list(promptsFor(c.user)) || 'None.'}\n\nTools and prompts you can't use aren't offered to you. Every tool call is recorded, never its contents.\n`,
       };
     },
   },

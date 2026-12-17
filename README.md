@@ -390,10 +390,14 @@ export const invoice: ResourceTemplate = {
 ```
 
 - Templates take simple `{name}` variables only (RFC 6570 level 1). Each matches one path segment, percent-decoded,
-  never containing `/`.
+  never containing `/`, and two variables need a `/` between them (`{year}/{month}`, not `{year}-{month}`), which
+  keeps matching fast. A template that breaks these rules stops the Worker from starting.
+- A URI is matched before access is checked: a fixed resource first, then templates in list order. A URI that belongs
+  to a hidden resource is refused, never served by another template that also fits it. Keep templates from
+  overlapping, or list the narrower one first.
 - A resource the caller may not read, and one that `read` returns null for, both answer `-32002 Resource not found`, so
   a hidden resource can't be told from a missing one.
-- Each read is recorded in the audit trail as `resource:<name>`, never with its URI.
+- Each read and each refusal is recorded in the audit trail as `resource:<name>`, never with its URI.
 - Leave both lists empty and the server doesn't declare the resources capability at all.
 
 ### Limits

@@ -5,7 +5,8 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { matchTemplate } from '../src/resources/types.ts';
+import { RESOURCE_TEMPLATES, RESOURCES } from '../src/resources/index.ts';
+import { matchTemplate, templateProblem } from '../src/resources/types.ts';
 import { connect, mcp, setup, type Kit } from './helpers.ts';
 
 const note = (k: Kit, id: string, owner: string | null, title: string) =>
@@ -49,6 +50,61 @@ describe('resources', () => {
     assert.equal(c.mimeType, 'text/markdown');
     assert.match(c.text, /`search_notes`/);
     assert.match(c.text, /`find_notes`/);
+    // Only what this caller can use: no signed-in or admin tools for an anonymous reader.
+    for (const hidden of ['audit_log', 'revoke_connection', 'create_note', 'review_my_notes'])
+      assert.doesNotMatch(c.text, new RegExp(hidden));
+  });
+
+  it('describe the tools a signed-in caller can use, and still not the admin ones', async () => {
+    const k = setup();
+    const { access_token } = await connect(k, { write: true });
+    const text = (await read(k, 'kit://server/about', access_token)).body.result.contents[0].text as string;
+    assert.match(text, /`create_note`/);
+    assert.match(text, /`review_my_notes`/);
+    assert.doesNotMatch(text, /audit_log/);
+  });
+
+  it('refuse a hidden resource even when a public template also fits its URI, and record the refusal', async () => {
+    const k = setup();
+    const secret = {
+      name: 'test_payroll',
+      uri: 'kit://reports/payroll',
+      title: 'Payroll',
+      description: 'Admins only.',
+      mimeType: 'text/plain',
+      access: (u: { roles: string[] }) => u.roles.includes('admin'),
+      read: async () => ({ text: 'salaries' }),
+    };
+    const open = {
+      name: 'test_report',
+      uriTemplate: 'kit://reports/{name}',
+      title: 'Report',
+      description: 'Any report.',
+      mimeType: 'text/plain',
+      access: 'public' as const,
+      read: async (_c: unknown, v: Record<string, string>) => ({ text: `public report ${v.name}` }),
+    };
+    RESOURCES.push(secret);
+    RESOURCE_TEMPLATES.unshift(open);
+    try {
+      notFound(await read(k, 'kit://reports/payroll'), 'kit://reports/payroll');
+      const user = await connect(k);
+      notFound(await read(k, 'kit://reports/payroll', user.access_token), 'kit://reports/payroll');
+      const admin = await connect(k, { admin: true, name: 'Ada' });
+      assert.equal(
+        (await read(k, 'kit://reports/payroll', admin.access_token)).body.result.contents[0].text,
+        'salaries',
+      );
+      assert.equal((await read(k, 'kit://reports/q3')).body.result.contents[0].text, 'public report q3');
+      const refusals = k.rows('SELECT tool, ok, error FROM tool_calls WHERE ok = 0');
+      assert.deepEqual(refusals, [
+        { tool: 'resource:test_payroll', ok: 0, error: 'Not available to this account.' },
+        { tool: 'resource:test_payroll', ok: 0, error: 'Not available to this account.' },
+      ]);
+    } finally {
+      RESOURCES.splice(RESOURCES.indexOf(secret), 1);
+      RESOURCE_TEMPLATES.splice(RESOURCE_TEMPLATES.indexOf(open), 1);
+    }
   });
 
   it('read a public note through the template, and record the read without its URI', async () => {
@@ -88,14 +144,39 @@ describe('resources', () => {
 
 describe('matchTemplate', () => {
   it('matches level-1 variables, one path segment each, percent-decoded', () => {
-    assert.deepEqual(matchTemplate('note://{id}', 'note://abc'), { id: 'abc' });
-    assert.deepEqual(matchTemplate('docs://{team}/{doc}.md', 'docs://ops/run%20book.md'), {
-      team: 'ops',
-      doc: 'run book',
-    });
+    assert.deepEqual({ ...matchTemplate('note://{id}', 'note://abc') }, { id: 'abc' });
+    assert.deepEqual(
+      { ...matchTemplate('docs://{team}/{doc}.md', 'docs://ops/run%20book.md') },
+      {
+        team: 'ops',
+        doc: 'run book',
+      },
+    );
     assert.equal(matchTemplate('note://{id}', 'note://a/b'), null);
     assert.equal(matchTemplate('note://{id}', 'note://'), null);
     assert.equal(matchTemplate('note://{id}', 'note://%E0%A4%A'), null);
     assert.equal(matchTemplate('a.b://{x}', 'aXb://y'), null, 'literal parts are not regular expressions');
+    assert.equal(matchTemplate('note://{id}', 'note://a%2Fb'), null, 'an encoded slash is still a slash');
+    assert.equal(
+      matchTemplate('n://{__proto__}', 'n://x')?.['__proto__'],
+      'x',
+      'a variable called __proto__ keeps its value',
+    );
+  });
+
+  it('refuses templates that could backtrack for seconds, or are malformed', () => {
+    assert.equal(templateProblem('note://{id}'), null);
+    assert.equal(templateProblem('docs://{team}/{doc}.md'), null);
+    assert.match(templateProblem('report://{year}-{month}')!, /need a \/ between/);
+    assert.match(templateProblem('x://{a}{b}')!, /need a \/ between/);
+    assert.match(templateProblem('n://{id}/{id}')!, /repeated/);
+    assert.match(templateProblem('n://{+path}')!, /simple/);
+    assert.match(templateProblem('n://fixed')!, /no variables/);
+  });
+
+  it('match a long URI that does not fit quickly', () => {
+    const started = Date.now();
+    assert.equal(matchTemplate('docs://{team}/{doc}.md', `docs://${'-'.repeat(2000)}/x`), null);
+    assert.ok(Date.now() - started < 100);
   });
 });
