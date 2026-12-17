@@ -271,6 +271,10 @@ class StepUp {
 const needsWrite = (c: ToolContext, t: Tool): boolean =>
   !!c.user && !c.scopes.has('write') && toolsFor(c.user, new Set([...c.scopes, 'write'])).includes(t);
 
+/** What the assistant is told when a write tool fails with anything but a {@link ToolError}. */
+export const UNKNOWN_WRITE_FAILURE =
+  'Something went wrong, and this change may already have been made. Check before trying again.';
+
 const toolError = (text: string) => ({ content: [{ type: 'text', text }], isError: true });
 const isPlainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -289,8 +293,15 @@ async function call(c: ToolContext, t: Tool, args: Record<string, unknown>) {
     data = await t.run(c, args);
   } catch (e) {
     // Only a ToolError's message reaches the assistant. Anything else could carry SQL, stack traces or internal
-    // names, so the assistant gets a generic message and the details go to the Worker's logs.
-    const message = e instanceof ToolError ? e.message : 'Something went wrong running this tool. Try again shortly.';
+    // names, so the assistant gets a generic message and the details go to the Worker's logs. A write tool can fail
+    // after its change was made (a D1 timeout after the INSERT committed), so "try again" could make it twice: the
+    // assistant is told to check first.
+    const message =
+      e instanceof ToolError
+        ? e.message
+        : t.write
+          ? UNKNOWN_WRITE_FAILURE
+          : 'Something went wrong running this tool. Try again shortly.';
     if (!(e instanceof ToolError))
       console.error(JSON.stringify({ msg: 'tool error', tool: t.name, err: String((e as Error)?.stack || e) }));
     audit(c, t.name, message, started);

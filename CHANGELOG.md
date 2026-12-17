@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- When a write tool fails for an unexpected reason, the assistant is told the change may already have been made and to
+  check before trying again, instead of "Try again shortly", so a retry after a timeout no longer makes the change
+  twice. Read tools keep the old message.
+
 ### Fixed
 
 - Approving a connection request saves the grant and code and ends the request in one transaction. A failed save no
