@@ -18,7 +18,7 @@ as the person using it and never goes further than that person may.
 Extracted from the MCP server behind [mcp.moraph.com](https://mcp.moraph.com), with Moraph's own tools, accounts and
 data taken out.
 
-It is for teams that want to connect AI assistants (Claude, ChatGPT, Cursor or any MCP client) to their own data behind their existing sign-in. It is a starting point you deploy to your own Cloudflare account, not a hosted service. The current release is [v0.1.0](https://github.com/moraph-com/mcp-worker-kit/releases/tag/v0.1.0) (2026-10-19); see [CHANGELOG.md](CHANGELOG.md).
+It is for teams that want to connect AI assistants (Claude, ChatGPT, Cursor or any MCP client) to their own data behind their existing sign-in. It is a starting point you deploy to your own Cloudflare account, not a hosted service. The current release is [v0.1.0](https://github.com/moraph-com/mcp-worker-kit/releases/tag/v0.1.0) (2026-10-19); see [CHANGELOG.md](CHANGELOG.md). `main` is ahead of that release: Client ID Metadata Documents, the step-up challenge for write tools and migration `0002` are listed under Unreleased.
 
 The kit is published by Fusion Center Labs, the open-source work of the [Moraph Fusion Center](https://www.moraph.com/fusioncenter), Moraph's engineering unit.
 
@@ -127,8 +127,8 @@ says. Never set it anywhere else.
 npm test               # node:test against an in-memory D1 stand-in (node:sqlite); Node 22.18+ runs the TypeScript directly
 npm run typecheck
 npm run lint           # ESLint with type-aware typescript-eslint rules
-npm run format         # Prettier
-npm run check          # everything CI runs
+npm run format         # Prettier, rewrites files (format:check only checks)
+npm run check          # typecheck, lint, format check and tests: what CI runs, less the bundle step
 ```
 
 The tests drive the real `fetch` handler through the full flows: registration rules, the PKCE flow, the wrong
@@ -142,7 +142,7 @@ localhost lock.
 
 This repository is a template: each adopter deploys it to their own Cloudflare account with `npm run deploy` (`wrangler deploy`), after `npm run db:migrate` applies the D1 migrations remotely. The only secret is `IP_SALT` (`npx wrangler secret put IP_SALT`); everything else is in `vars` in `wrangler.jsonc`.
 
-- CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests: typecheck, lint, format check and tests on Node 22 and 24, then bundles the Worker with `wrangler deploy --dry-run`. CI does not deploy.
+- CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests: typecheck, lint, format check and tests on Node 22 and 24, then bundles the Worker with `wrangler deploy --dry-run`. On pull requests it also refuses commits that carry AI co-author or "Generated with" lines. CI does not deploy.
 - Releases are tagged `vX.Y.Z` and recorded in [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog, Semantic Versioning). The next release is tracked by the [v0.2.0 milestone](https://github.com/moraph-com/mcp-worker-kit/milestone/1).
 - This README covers the kit and its tagged releases only; it does not describe how any particular deployment, such as [mcp.moraph.com](https://mcp.moraph.com), is built.
 
@@ -361,7 +361,7 @@ export const listInvoices: Tool = {
 
 Please report vulnerabilities privately: email **security@moraph.com** or use GitHub's [private vulnerability reporting](https://github.com/moraph-com/mcp-worker-kit/security/advisories/new). See [SECURITY.md](SECURITY.md) for the deployment hardening checklist and Moraph's [vulnerability reporting policy](https://trust.moraph.com/vulnerability-reporting).
 
-## License / ownership
+## Licence and ownership
 
 [Apache-2.0](LICENSE). Contributions are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md) and the
 [Code of Conduct](CODE_OF_CONDUCT.md). Security reports: see [SECURITY.md](SECURITY.md).
