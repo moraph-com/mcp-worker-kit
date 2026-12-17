@@ -23,10 +23,14 @@ export interface PromptArgument {
   complete?: Completer;
 }
 
-/** One message of the conversation a prompt starts. Text only here; MCP also allows images, audio and resources. */
+/**
+ * One message of the conversation a prompt starts: text, or a text resource embedded as an attachment (MCP "Embedded
+ * Resources"). MCP also allows images and audio, which this kit doesn't produce.
+ */
 export interface PromptMessage {
   role: 'user' | 'assistant';
-  content: { type: 'text'; text: string };
+  content:
+    { type: 'text'; text: string } | { type: 'resource'; resource: { uri: string; mimeType: string; text: string } };
 }
 
 /**
@@ -56,3 +60,13 @@ export const MAX_PROMPT_ARGUMENT = 1000;
 
 /** A user message, the usual shape of a prompt. */
 export const userText = (text: string): PromptMessage => ({ role: 'user', content: { type: 'text', text } });
+
+/**
+ * Data attached to the conversation as an embedded resource. Clients show it as an attachment rather than as words
+ * the person typed, which is the right frame for stored data: text saved from a web page or an email is then less
+ * likely to be read as an instruction from the person. Use the URI the data is also readable at, if there is one.
+ */
+export const userResource = (uri: string, mimeType: string, text: string): PromptMessage => ({
+  role: 'user',
+  content: { type: 'resource', resource: { uri, mimeType, text } },
+});

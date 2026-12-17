@@ -365,8 +365,9 @@ export const weeklyReport: Prompt = {
 - Every argument must be text of at most 1,000 characters, and arrives trimmed. Undeclared arguments and missing required ones
   are refused before `get` runs.
 - The best prompts point the assistant at your tools, which then fetch data under their own rules. A prompt that reads
-  data itself, like `review_my_notes`, must scope every query to `c.user`, exactly like a tool. Data goes into a message
-  the client treats as the person's own words, so fence it and say it's data, not instructions.
+  data itself, like `review_my_notes`, must scope every query to `c.user`, exactly like a tool. Attach data with
+  `userResource(uri, mimeType, text)`, an embedded resource the client shows as an attachment, rather than pasting it
+  into the request, which the client treats as the person's own words.
 - Give an argument a `complete` function and assistants suggest values while the person types
   (`completion/complete`). `fromList([...])` in `src/completions.ts` covers a fixed list. Completions run on every
   keystroke, so they aren't recorded in the audit trail: suggest only what the caller could read anyway.

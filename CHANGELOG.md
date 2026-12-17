@@ -13,6 +13,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- `review_my_notes` attaches each note as an embedded resource (`note://<id>`, the same text `resources/read` gives)
+  instead of pasting the notes into its request, so clients show them as data rather than as the person's own words.
+  New helper: `userResource()` in `src/prompts/types.ts`.
 - The optional `RATE_LIMITER` binding now also limits signed-in `/mcp` requests, keyed by connection rather than by
   network, so one busy assistant can't slow down others that share its network. Completions, which arrive on every
   keystroke, are covered.
