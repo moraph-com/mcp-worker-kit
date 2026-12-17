@@ -68,6 +68,11 @@ export const REQUEST_MINUTES = 15;
  */
 export const REGISTRATIONS_PER_HOUR = 30;
 /**
+ * Client ID Metadata Document fetches per network per hour, successful or not (`src/clientmeta.ts`). Each one makes the
+ * server fetch an address the caller chose, so it is limited like a registration. Cached documents cost nothing.
+ */
+export const METADATA_FETCHES_PER_HOUR = 30;
+/**
  * Authorization requests a network may have started in any `REQUEST_MINUTES` window. Each one is a D1 row, and
  * `/oauth/authorize` takes no credentials, so without this limit one script could write rows indefinitely. These
  * requests come from people's browsers, so only a very large office behind a single NAT address gets near the limit.
