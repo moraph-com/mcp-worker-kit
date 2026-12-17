@@ -319,6 +319,27 @@ describe('audit trail', () => {
     const [call] = k.rows('SELECT ok, error FROM tool_calls');
     assert.deepEqual(call, { ok: 0, error: 'A note needs some text.' });
   });
+
+  it('tells the assistant to check before retrying a write tool that failed unexpectedly', async () => {
+    const k = setup();
+    const t = await connect(k, { write: true });
+    k.db.sqlite.exec('DROP TABLE notes');
+    const write = await mcp(
+      k,
+      '/mcp',
+      'tools/call',
+      { name: 'create_note', arguments: { title: 'x', body: 'y' } },
+      t.access_token,
+    );
+    assert.equal(write.body.result.isError, true);
+    assert.equal(
+      write.body.result.content[0].text,
+      'Something went wrong, and this change may already have been made. Check before trying again.',
+    );
+    const read = await mcp(k, '/public', 'tools/call', { name: 'search_notes', arguments: {} });
+    assert.equal(read.body.result.isError, true);
+    assert.equal(read.body.result.content[0].text, 'Something went wrong running this tool. Try again shortly.');
+  });
 });
 
 describe('protocol version header', () => {

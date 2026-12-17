@@ -337,7 +337,9 @@ export const listInvoices: Tool = {
   checked, so check those in `run` if they matter.
 - Throw `ToolError` (or call `fail('…')`) for a message the assistant should pass on. That message is also recorded
   in the audit trail, so don't put argument values in it. Any other error becomes a generic message, and the details
-  go to the Worker's logs, not to the assistant.
+  go to the Worker's logs, not to the assistant. For a `write: true` tool that message says the change may already
+  have been made and to check before trying again, because a failure (a D1 timeout, say) can come after the write
+  committed. Make write tools safe to repeat where you can, for example by taking an id the client supplies.
 - Annotations such as `readOnlyHint` are hints for clients, not a security boundary. `access` and `write` are.
 - Scope every query to `c.user`. The tool runs as the person, so it should see what they see and nothing more.
 
