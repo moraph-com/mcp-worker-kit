@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Approving a connection request saves the grant and code and ends the request in one transaction. A failed save no
+  longer leaves the person an "expired" page with no way to press Allow again, and two Allow presses at the same moment
+  can no longer issue two codes for one request (#57).
+
 ## [0.3.0] - 2026-12-18
 
 Suggestions while people fill in prompts and resource addresses, a rate limit per signed-in connection, and prompts
