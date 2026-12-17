@@ -14,7 +14,9 @@ import type { ToolContext } from './tools/types.ts';
  *
  * @param value - What the person has typed so far, at most `MAX_COMPLETION_INPUT` characters.
  * @param context - Arguments or variables already filled in, so a suggestion can depend on them.
- * @returns Suggestions, best first. Only the first `MAX_COMPLETIONS` are sent; the client is told there are more.
+ * @returns Suggestions, best first: every match, or stop once you have more than `MAX_COMPLETIONS` (101 rows). Only
+ *   the first `MAX_COMPLETIONS` are sent. A list of more is "hasMore" with no total; a shorter one is taken as complete.
+ *   Completions run on every keystroke, so keep the query cheap: an index, a `LIMIT`, no full scans of large tables.
  */
 export type Completer = (c: ToolContext, value: string, context: Record<string, string>) => Promise<string[]>;
 

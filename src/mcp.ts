@@ -341,7 +341,7 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
         capabilities: {
           tools: { listChanged: false },
           ...(PROMPTS.length ? { prompts: { listChanged: false } } : {}),
-          completions: {},
+          ...(PROMPTS.length || RESOURCE_TEMPLATES.length ? { completions: {} } : {}),
           ...(RESOURCES.length || RESOURCE_TEMPLATES.length
             ? { resources: { subscribe: false, listChanged: false } }
             : {}),
@@ -441,7 +441,8 @@ async function complete(c: ToolContext, id: string | number, params: Record<stri
     context = params.context;
   if (!isPlainObject(ref) || !isPlainObject(argument) || typeof argument.name !== 'string')
     return rpcError(id, INVALID_PARAMS, 'ref and argument.name are required.');
-  const value = typeof argument.value === 'string' ? argument.value : '';
+  if (typeof argument.value !== 'string') return rpcError(id, INVALID_PARAMS, 'argument.value must be text.');
+  const value = argument.value;
   if ([...value].length > MAX_COMPLETION_INPUT)
     return rpcError(id, INVALID_PARAMS, `argument.value must be at most ${MAX_COMPLETION_INPUT} characters.`);
   const given = isPlainObject(context) && isPlainObject(context.arguments) ? context.arguments : {};
