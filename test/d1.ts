@@ -14,28 +14,41 @@ const plain = <T>(r: unknown) => ({ ...(r as object) }) as T;
 // latency: wait a macrotask before each query, as a network round trip to D1 would, so concurrent requests interleave.
 const tick = (on: boolean) => (on ? new Promise((r) => setImmediate(r)) : Promise.resolve());
 
+/** A failure {@link createD1}'s `failNext` set up: the next statement whose SQL matches throws `error`. */
+type Failure = { match: (sql: string) => boolean; error: Error };
+
+/** Throws, and forgets, the first set-up failure that matches this SQL. */
+function failIfAsked(failures: Failure[], sql: string) {
+  const i = failures.findIndex((f) => f.match(sql));
+  if (i >= 0) throw failures.splice(i, 1)[0]!.error;
+}
+
 class Statement {
   db: DatabaseSync;
   sql: string;
   args: SQLInputValue[];
   latency: boolean;
-  constructor(db: DatabaseSync, sql: string, args: SQLInputValue[] = [], latency = false) {
+  failures: Failure[];
+  constructor(db: DatabaseSync, sql: string, args: SQLInputValue[] = [], latency = false, failures: Failure[] = []) {
     this.db = db;
     this.sql = sql;
     this.args = args;
     this.latency = latency;
+    this.failures = failures;
   }
   bind(...args: unknown[]) {
-    return new Statement(this.db, this.sql, args.map(norm), this.latency);
+    return new Statement(this.db, this.sql, args.map(norm), this.latency, this.failures);
   }
   async first<T>(col?: string): Promise<T | null> {
     await tick(this.latency);
+    failIfAsked(this.failures, this.sql);
     const r = this.db.prepare(this.sql).get(...this.args);
     if (!r) return null;
     return (col ? (r as Record<string, unknown>)[col] : plain(r)) as T;
   }
   async all<T>() {
     await tick(this.latency);
+    failIfAsked(this.failures, this.sql);
     return {
       success: true,
       results: this.db
@@ -47,21 +60,32 @@ class Statement {
   }
   async run() {
     await tick(this.latency);
+    failIfAsked(this.failures, this.sql);
     const r = this.db.prepare(this.sql).run(...this.args);
     return { success: true, results: [], meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
   }
   async raw() {
+    failIfAsked(this.failures, this.sql);
     return this.db
       .prepare(this.sql)
       .all(...this.args)
       .map((r) => Object.values(r as object));
   }
   runSync() {
+    failIfAsked(this.failures, this.sql);
     return this.db.prepare(this.sql).run(...this.args);
   }
 }
 
-/** A fresh in-memory database with every migration applied. `latency` makes each call yield first (see `tick`). */
+/**
+ * A fresh in-memory database with every migration applied. `latency` makes each call yield first (see `tick`).
+ *
+ * `failNext(match, error?)` makes the next statement whose SQL matches throw instead of running, then forgets it, so a
+ * test can reach a database failure path (475b67ba). `match` is a RegExp tested against the SQL, or a function given
+ * it. It applies to `first`, `all`, `run` and `raw`, and to each statement of a `batch`, where the throw happens inside
+ * the batch's transaction, so the statements before it are rolled back, as D1 does. Each call sets up one failure;
+ * call it again for more. The default error is `new Error('D1_ERROR: failure set up by the test')`.
+ */
 export function createD1(opts: { latency?: boolean } = {}) {
   const db = new DatabaseSync(':memory:');
   const dir = join(import.meta.dirname, '..', 'migrations');
@@ -69,9 +93,13 @@ export function createD1(opts: { latency?: boolean } = {}) {
     .filter((f) => f.endsWith('.sql'))
     .sort())
     db.exec(readFileSync(join(dir, f), 'utf8'));
+  const failures: Failure[] = [];
   return {
     sqlite: db,
-    prepare: (sql: string) => new Statement(db, sql, [], !!opts.latency),
+    prepare: (sql: string) => new Statement(db, sql, [], !!opts.latency, failures),
+    failNext(match: RegExp | ((sql: string) => boolean), error: Error = new Error('D1_ERROR: failure set up by the test')) {
+      failures.push({ match: typeof match === 'function' ? match : (sql) => match.test(sql), error });
+    },
     async batch(stmts: Statement[]) {
       await tick(!!opts.latency);
       db.exec('BEGIN');
