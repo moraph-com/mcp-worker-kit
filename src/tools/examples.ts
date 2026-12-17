@@ -102,18 +102,40 @@ export const EXAMPLE_TOOLS: Tool[] = [
       'Recent tool calls, prompt requests (prompt:<name>) and resource reads (resource:<name>) on this server: who, which one, outcome and time taken (never arguments, addresses or results). Admins only.',
     inputSchema: {
       type: 'object',
-      properties: { limit: { type: 'integer', minimum: 1, maximum: 50 } },
+      properties: {
+        limit: { type: 'integer', minimum: 1, maximum: 50 },
+        kind: {
+          type: 'string',
+          enum: ['tool', 'prompt', 'resource'],
+          description: 'Only tool calls, only prompt requests, or only resource reads.',
+        },
+        failed_only: { type: 'boolean', description: 'Only refusals and failures, the rows a reviewer usually wants.' },
+      },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
     access: (u) => u.roles.includes('admin'),
-    run: async (c, args) => ({
-      calls: await all(
-        c.env,
-        'SELECT tool, user_id, ok, error, ms, created_at FROM tool_calls ORDER BY id DESC LIMIT ?',
-        lim(args.limit),
-      ),
-    }),
+    async run(c, args) {
+      // Prompt and resource rows are named prompt:<name> and resource:<name>; tool names never contain a colon.
+      const kind = args.kind as 'tool' | 'prompt' | 'resource' | undefined;
+      const where: string[] = [];
+      const binds: unknown[] = [];
+      if (kind === 'tool') where.push("tool NOT LIKE '%:%'");
+      else if (kind) {
+        where.push('tool LIKE ?');
+        binds.push(`${kind}:%`);
+      }
+      if (args.failed_only) where.push('ok = 0');
+      return {
+        calls: await all(
+          c.env,
+          `SELECT tool, user_id, ok, error, ms, created_at FROM tool_calls${where.length ? ` WHERE ${where.join(' AND ')}` : ''}
+           ORDER BY id DESC LIMIT ?`,
+          ...binds,
+          lim(args.limit),
+        ),
+      };
+    },
   },
 ];
 
