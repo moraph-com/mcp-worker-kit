@@ -30,6 +30,8 @@ describe('smoke check', () => {
       ],
     );
     assert.match(checks[3].detail, /^mcp-worker-kit \d+\.\d+\.\d+, protocol 2025-11-25/);
+    assert.equal(checks[5].detail, '1 resource, 1 template');
+    assert.equal(checks[6].detail, '1 prompt');
   });
 
   it('reports a check that fails, and keeps going', async () => {
