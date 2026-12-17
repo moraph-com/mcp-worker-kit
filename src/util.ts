@@ -173,7 +173,10 @@ export const safeNext = (next: unknown): string => {
  */
 export async function readBody(request: Request | Response, max: number): Promise<string | null> {
   const declared = Number(request.headers.get('content-length'));
-  if (declared > max) return null;
+  if (declared > max) {
+    await request.body?.cancel();
+    return null;
+  }
   if (!request.body) return '';
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];

@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { after, beforeEach, describe, it } from 'node:test';
 import { cacheSeconds, METADATA_TIMEOUT_MS, okClientIdUrl } from '../src/clientmeta.ts';
+import { daily } from '../src/oauth.ts';
 import { ORIGIN, REDIRECT, authorizeFlow, devLogin, exchange, mcp, pkce, setup, type Kit } from './helpers.ts';
 
 const CLIENT = 'https://app.example/oauth/client.json';
@@ -147,7 +148,8 @@ describe('client ID metadata documents', () => {
       return new Response(null, { status: 302, headers: { location: 'https://elsewhere.example/c.json' } });
     };
     const html = await refused(await authorize(setup(), CLIENT));
-    assert.match(html, /redirect, which isn’t followed/);
+    assert.match(html, /redirects aren’t followed/);
+    assert.doesNotMatch(html, /302/, 'the status an address answered is not shown');
     assert.equal(asked.length, 1);
   });
 
@@ -156,6 +158,11 @@ describe('client ID metadata documents', () => {
     assert.match(await refused(await authorize(setup(), CLIENT)), /client secret/);
     answer = () => serve(doc({ token_endpoint_auth_method: 'private_key_jwt' }));
     assert.match(await refused(await authorize(setup(), CLIENT)), /only public clients/);
+  });
+
+  it('refuse a document without a client_name', async () => {
+    answer = () => serve(doc({ client_name: undefined }));
+    assert.match(await refused(await authorize(setup(), CLIENT)), /no client_name/);
   });
 
   it('refuse a document whose redirect URIs registration would refuse', async () => {
@@ -170,6 +177,8 @@ describe('client ID metadata documents', () => {
       'https://127.0.0.1/client.json',
       'https://[::1]/client.json',
       'https://localhost/client.json',
+      'https://localhost./client.json',
+      'https://app.example./client.json',
       'https://app.example/',
       'https://app.example/a/../client.json',
       'https://user:pw@app.example/client.json',
@@ -178,20 +187,24 @@ describe('client ID metadata documents', () => {
     assert.equal(asked.length, 0);
   });
 
-  it('count a new client against the network’s registration limit', async () => {
+  it('limit fetches per network, failed ones included', async () => {
     const k = setup();
-    // Fill the hour's allowance from this network with registrations, then try a new URL client.
-    for (let i = 0; i < 30; i++) {
-      const r = await k.call('/oauth/register', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ redirect_uris: [REDIRECT] }),
-      });
-      assert.equal(r.status, 201);
-    }
-    const html = await refused(await authorize(k, CLIENT));
-    assert.match(html, /Too many new assistants/);
-    assert.equal(asked.length, 0);
+    answer = () => new Response('not here', { status: 404 });
+    for (let i = 0; i < 30; i++) await refused(await authorize(k, `https://site${i}.example/client.json`));
+    assert.equal(asked.length, 30);
+    answer = () => serve(doc());
+    assert.match(await refused(await authorize(k, CLIENT)), /Too many new assistants/);
+    assert.equal(asked.length, 30, 'no fetch once the limit is reached');
+  });
+
+  it('cost nothing once cached, and clean up the fetch log after a day', async () => {
+    const k = setup();
+    assert.equal((await authorize(k, CLIENT)).status, 302);
+    for (let i = 0; i < 40; i++) assert.equal((await authorize(k, CLIENT)).status, 302);
+    assert.equal(asked.length, 1);
+    k.db.sqlite.prepare("UPDATE client_metadata_fetches SET created_at = '2000-01-01 00:00:00'").run();
+    await daily(k.env);
+    assert.equal(k.rows('SELECT * FROM client_metadata_fetches').length, 0);
   });
 });
 

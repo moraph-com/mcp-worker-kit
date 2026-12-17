@@ -51,6 +51,7 @@ import {
   AUDIT_DAYS,
   CODE_SECONDS,
   GRANT_MAX_DAYS,
+  METADATA_FETCHES_PER_HOUR,
   REFRESH_DAYS,
   REGISTRATIONS_PER_HOUR,
   REQUEST_MINUTES,
@@ -287,9 +288,13 @@ const clientBy = (env: Env, id: string | null): Promise<Client | null> =>
  *
  * A fetched document is stored as an `oauth_clients` row with the URL as its id, so the rest of the flow (consent,
  * grants, tokens, clean-up) is the same for both kinds. The row is used until `metadata_expires_at`, then the document
- * is fetched again, so a client that changes its redirect URIs is seen within the cache time (at most a day). A client
- * seen for the first time counts against the network's registration limit, as a registration would: each one costs
- * the server a fetch.
+ * is fetched again, so a client that changes its redirect URIs is seen within the cache time (at most a day). Every
+ * fetch, successful or not, counts against the network's `METADATA_FETCHES_PER_HOUR`, because each one makes the server
+ * fetch an address the caller chose.
+ *
+ * Only `/oauth/authorize` fetches. Consent, token and revocation use the stored row as it is, so a connection made
+ * while the document was valid keeps working after the document changes or goes, until the connection ends
+ * (`GRANT_MAX_DAYS`), as a registered client's would.
  *
  * @returns The client, or a sentence saying why there is none, for the error page.
  */
@@ -303,16 +308,21 @@ async function resolveClient(request: Request, env: Env, url: URL, id: string | 
   );
   if (row?.metadata_expires_at && row.metadata_expires_at > sqlTime(Date.now())) return row;
   const net = await networkKey(request, env);
-  if (!row) {
-    const recent = await one<{ n: number }>(
-      env,
-      'SELECT COUNT(*) AS n FROM oauth_clients WHERE network_hash = ? AND created_at > ?',
-      net,
-      sqlTime(Date.now() - 3600e3),
-    );
-    if ((recent?.n ?? 0) >= REGISTRATIONS_PER_HOUR)
-      return 'Too many new assistants from your network. Wait a while and try again.';
-  }
+  // Count, then record, then fetch: like registration, the limit is a brake on floods rather than an exact quota.
+  const recent = await one<{ n: number }>(
+    env,
+    'SELECT COUNT(*) AS n FROM client_metadata_fetches WHERE network_hash = ? AND created_at > ?',
+    net,
+    sqlTime(Date.now() - 3600e3),
+  );
+  if ((recent?.n ?? 0) >= METADATA_FETCHES_PER_HOUR)
+    return 'Too many new assistants from your network. Wait a while and try again.';
+  await q(
+    env,
+    'INSERT INTO client_metadata_fetches (network_hash, created_at) VALUES (?, ?)',
+    net,
+    sqlTime(Date.now()),
+  ).run();
   let m;
   try {
     m = await fetchClientMetadata(id, url.hostname, okRedirect);
@@ -1104,6 +1114,7 @@ export async function daily(env: Env): Promise<void> {
     q(env, 'DELETE FROM oauth_codes WHERE expires_at < ?', sqlTime(Date.now() - 864e5)),
     q(env, 'DELETE FROM oauth_tokens WHERE expires_at < ?', now),
     q(env, 'DELETE FROM dev_sessions WHERE expires_at < ?', now),
+    q(env, 'DELETE FROM client_metadata_fetches WHERE created_at < ?', sqlTime(Date.now() - 864e5)),
     q(env, 'DELETE FROM tool_calls WHERE created_at < ?', auditCutoff),
     q(env, 'DELETE FROM oauth_grants WHERE created_at < ?', auditCutoff),
     q(

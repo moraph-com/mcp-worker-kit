@@ -13,7 +13,8 @@
  *   so these rules keep it from being pointed at addresses that only make sense inside a network.
  * - **The fetch**: no redirects followed (the document must be at the URL itself), a time limit and a byte limit, so a
  *   slow or huge document can't hold a request open or fill an isolate's memory.
- * - **The document**: its `client_id` must equal the URL exactly, `redirect_uris` follow the same rules as dynamic
+ * - **The document**: its `client_id` must equal the URL exactly, it must have a `client_name` (MCP 2025-11-25 requires
+ *   `client_id`, `client_name` and `redirect_uris`), `redirect_uris` follow the same rules as dynamic
  *   registration, and the client must be public (`token_endpoint_auth_method` `none`). A document can't carry a shared
  *   secret, because anyone can read it. `private_key_jwt` isn't supported, so such a client is refused with a message
  *   that says so.
@@ -69,6 +70,8 @@ export function okClientIdUrl(id: string, ownHost: string): boolean {
   if (u.pathname === '/' || !id.slice(u.origin.length).startsWith(u.pathname)) return false;
   if (u.pathname.split('/').some((s) => s === '.' || s === '..' || s === '%2e' || s === '%2e%2e')) return false;
   const host = u.hostname.toLowerCase();
+  // A trailing dot names the same host (`localhost.` is `localhost`), so it would slip past the checks below.
+  if (host.endsWith('.')) return false;
   if (host.startsWith('[') || IPV4.test(host)) return false;
   if (host === 'localhost' || host.endsWith('.localhost') || !host.includes('.')) return false;
   if (host === ownHost.toLowerCase()) return false;
@@ -112,8 +115,9 @@ export async function fetchClientMetadata(
   }
   if (res.status !== 200) {
     await res.body?.cancel();
+    // The status itself isn't shown: the page would otherwise tell anyone what an address of their choice answers.
     throw new MetadataError(
-      `The assistant’s client_id address answered ${res.status}${res.status >= 300 && res.status < 400 ? ' (a redirect, which isn’t followed)' : ''}, not its description.`,
+      'The assistant’s client_id address didn’t answer with its description (redirects aren’t followed).',
     );
   }
   let text: string | null;
@@ -141,6 +145,8 @@ export async function fetchClientMetadata(
     throw new MetadataError(
       `The assistant authenticates with ${clean(method, 40) || 'an unknown method'}; this server accepts only public clients (none) by client_id address.`,
     );
+  const name = clean(meta.client_name, 100);
+  if (!name) throw new MetadataError('The assistant’s description has no client_name.');
   const uris: unknown[] = Array.isArray(meta.redirect_uris) ? meta.redirect_uris : [];
   if (
     !uris.length ||
@@ -150,10 +156,9 @@ export async function fetchClientMetadata(
     throw new MetadataError(
       'The assistant’s description must list 1 to 10 redirect_uris: https URLs, loopback http URLs or app schemes.',
     );
-  const host = new URL(id).hostname;
   return {
     id,
-    name: clean(meta.client_name, 100) || host,
+    name,
     redirectUris: uris,
     uri:
       typeof meta.client_uri === 'string' && meta.client_uri.length <= 300 && /^https:\/\//.test(meta.client_uri)

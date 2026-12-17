@@ -9,7 +9,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - Client ID Metadata Documents (MCP 2025-11-25 authorization): an assistant can use an https URL as its `client_id`
   instead of registering, and the server fetches the document at that URL for its name and redirect URIs. The fetch
-  has a 5-second, 5 KB limit and follows no redirects, the document is cached for its `max-age` (one minute to one
+  has a 5-second, 5 KB limit, follows no redirects and is limited per network (30 an hour), the document is cached for its `max-age` (one minute to one
   day), only public clients are accepted, and the consent screen shows the URL's host. The authorization server
   metadata says `client_id_metadata_document_supported: true`. Apply the new migration
   (`migrations/0002_client_metadata.sql`) before deploying.

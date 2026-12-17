@@ -217,7 +217,8 @@ sequenceDiagram
 - **Client metadata documents are fetched carefully.** A URL `client_id` must be https with a path, on a host name
   (never an IP address, `localhost` or this server itself), with no user name, password, fragment or dot segments.
   The fetch follows no redirects, stops after 5 seconds or 5 KB, and the document's own `client_id` must equal the URL
-  exactly. A new one counts against the network's registration limit. The consent screen shows the URL's host, which
+  exactly, and it must name the client (`client_name`). Every fetch, failed ones included, counts against a per-network
+  limit (`METADATA_FETCHES_PER_HOUR`, 30), and an error never says what the address answered. The consent screen shows the URL's host, which
   the client can't fake, as well as the name the document gives.
 - **Redirects are strict.** Redirect URIs must match a registered one exactly. The one exception is the port of a
   loopback http URI, which native apps choose at run time (RFC 8252). URIs can be https, loopback http or a desktop-app
