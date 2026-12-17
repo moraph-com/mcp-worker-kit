@@ -282,6 +282,8 @@ To use something else, such as your app's session cookie, Auth0, Okta or Clerk, 
 `providerFor()`:
 
 ```ts
+import type { IdentityProvider } from './identity.ts';
+
 export const myProvider: IdentityProvider = {
   name: 'my-app',
   async currentUser(request, env) {
