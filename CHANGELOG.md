@@ -5,8 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-18
+
+Suggestions while people fill in prompts and resource addresses, a rate limit per signed-in connection, and prompts
+that attach data instead of pasting it. No new migration.
+
 ### Added
 
+- The home page lists resources and templates by address, alongside tools and prompts.
 - Argument completions (MCP `completion/complete`): suggestions for prompt arguments and resource template variables
   while the person types, for prompts and templates the caller can see, at most 100 at a time. Examples: the `focus`
   argument of `review_my_notes` and the `id` of `note://{id}` (only notes the caller can read).
@@ -87,6 +93,7 @@ First public release.
 - Tooling: TypeScript type checks, ESLint (typescript-eslint, type-aware), Prettier, `node:test` suite against an
   in-memory D1, CI on Node 22 and 24 with SHA-pinned actions, Dependabot, issue and PR templates, Code of Conduct.
 
-[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/moraph-com/mcp-worker-kit/releases/tag/v0.1.0
