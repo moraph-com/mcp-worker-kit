@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-18
+
+Every MCP 2025-11-25 server feature a stateless server can offer: prompts and resources join tools, and assistants can
+connect with a Client ID Metadata Document instead of registering. **Apply `migrations/0002_client_metadata.sql`
+(`npm run db:migrate`) before deploying.**
+
 ### Added
 
 - Resources (MCP server/resources): `resources/list`, `resources/templates/list` and `resources/read`, with the same
@@ -66,5 +72,6 @@ First public release.
 - Tooling: TypeScript type checks, ESLint (typescript-eslint, type-aware), Prettier, `node:test` suite against an
   in-memory D1, CI on Node 22 and 24 with SHA-pinned actions, Dependabot, issue and PR templates, Code of Conduct.
 
-[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/moraph-com/mcp-worker-kit/releases/tag/v0.1.0
