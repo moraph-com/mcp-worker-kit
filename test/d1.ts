@@ -76,9 +76,10 @@ export function createD1(opts: { latency?: boolean } = {}) {
       await tick(!!opts.latency);
       db.exec('BEGIN');
       try {
+        // (274da983) each statement's changes, as D1's batch gives them (src/oauth.ts continueAuth reads the grant's)
         const out = stmts.map((s) => {
-          s.runSync();
-          return { success: true, results: [], meta: {} };
+          const r = s.runSync();
+          return { success: true, results: [], meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
         });
         db.exec('COMMIT');
         return out;
