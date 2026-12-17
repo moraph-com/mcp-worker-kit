@@ -1,0 +1,80 @@
+/**
+ * @file What a resource is (MCP 2025-11-25 server/resources).
+ *
+ * A resource is data the assistant (or the person, through their assistant's picker) can read by URI, such as a
+ * document or a record. Two kinds:
+ *
+ * - **A resource** has one fixed URI (`kit://server/about`) and is listed by `resources/list`.
+ * - **A resource template** has a URI template with variables (`note://{id}`), listed by `resources/templates/list`.
+ *   Any URI that fits it is read through it. Only simple `{name}` variables are supported (RFC 6570 level 1), and each
+ *   one matches a single path segment: never a `/`.
+ *
+ * `access` works as it does for tools and prompts. A resource or template that reads data must scope every query to
+ * `c.user`. Reads are recorded in the audit trail like tool calls, under `resource:<name>`, never with the URI.
+ */
+import type { User } from '../identity.ts';
+import type { ToolContext } from '../tools/types.ts';
+
+/** What reading a resource gives: its text and its media type. */
+export interface ResourceText {
+  text: string;
+  /** Defaults to the resource's own `mimeType`. */
+  mimeType?: string;
+}
+
+interface Common {
+  /** Unique among resources and templates, 1–128 characters of `A-Z a-z 0-9 _ - .`. Used in the audit trail. */
+  name: string;
+  title: string;
+  description: string;
+  mimeType: string;
+  access: 'public' | 'signed_in' | ((user: User) => boolean);
+}
+
+/** A resource with one fixed URI. */
+export interface Resource extends Common {
+  uri: string;
+  read(c: ToolContext): Promise<ResourceText>;
+}
+
+/** A family of resources sharing a URI template. */
+export interface ResourceTemplate extends Common {
+  uriTemplate: string;
+  /**
+   * Reads the resource the variables name.
+   *
+   * @param vars - Every variable in the template, percent-decoded. Each is non-empty and contains no `/`.
+   * @returns The resource, or null when there is none this caller may read: the answer is then "not found", the same
+   *   as for a URI that matches nothing, so a hidden resource can't be told from a missing one.
+   */
+  read(c: ToolContext, vars: Record<string, string>): Promise<ResourceText | null>;
+}
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Matches `uri` against a level-1 URI template.
+ *
+ * @returns The variables, percent-decoded, or null if the URI doesn't fit (or a variable can't be decoded).
+ */
+export function matchTemplate(template: string, uri: string): Record<string, string> | null {
+  const names: string[] = [];
+  const pattern = template
+    .split(/(\{[A-Za-z0-9_]+\})/)
+    .map((part) => {
+      const m = /^\{([A-Za-z0-9_]+)\}$/.exec(part);
+      if (!m) return escapeRegExp(part);
+      names.push(m[1]);
+      return '([^/?#]+)';
+    })
+    .join('');
+  const found = new RegExp(`^${pattern}$`).exec(uri);
+  if (!found) return null;
+  const vars: Record<string, string> = {};
+  try {
+    names.forEach((n, i) => (vars[n] = decodeURIComponent(found[i + 1])));
+  } catch {
+    return null;
+  }
+  return Object.values(vars).some((v) => v.includes('/')) ? null : vars;
+}
