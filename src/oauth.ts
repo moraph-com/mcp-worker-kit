@@ -62,7 +62,7 @@ import {
 } from './config.ts';
 import { fetchClientMetadata, isUrlClientId, MetadataError } from './clientmeta.ts';
 import type { Env } from './env.ts';
-import { resolveUser, type IdentityProvider, type User } from './identity.ts';
+import { IdentityUnavailableError, resolveUser, type IdentityProvider, type User } from './identity.ts';
 import {
   all,
   b64url,
@@ -617,7 +617,17 @@ export async function continueAuth(request: Request, env: Env, url: URL, idp: Id
     return errorPage('The assistant’s registration has been removed. Go back to your assistant and connect again.');
   const p = JSON.parse(r.params) as Pending;
   const next = `/oauth/continue?req=${r.id}`;
-  const user = await idp.currentUser(request, env, url);
+  let user: User | null;
+  try {
+    user = await idp.currentUser(request, env, url);
+  } catch (e) {
+    // (f033125f) The provider couldn't check the sign-in (Access's keys unreachable, none cached): a passing outage, not
+    // a missing sign-in or a wrong setup, so it asks for a retry rather than sending the administrator after a fault.
+    if (!(e instanceof IdentityUnavailableError)) throw e;
+    const res = await errorPage('Sign-in couldn’t be checked just now. Try again in a minute.', 503);
+    res.headers.set('retry-after', '60');
+    return res;
+  }
   if (!user) {
     const login = idp.loginUrl(next, url);
     if (login) return new Response(null, { status: 302, headers: { location: login, 'cache-control': 'no-store' } });

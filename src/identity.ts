@@ -141,7 +141,8 @@ const SKEW_SECONDS = 60;
  * The JWK with this `kid` from the team's JWKS (`https://<team>/cdn-cgi/access/certs`), fetching or refetching as the
  * cache and throttle allow.
  *
- * @throws If the fetch fails and there are no cached keys to fall back on. `verifyAccessJwt` catches this.
+ * @throws {IdentityUnavailableError} If there are no keys for the team to check with: the fetch failed with none cached,
+ *   or failed a moment ago and the refetch throttle holds the next try. `verifyAccessJwt` lets it through.
  */
 async function accessKey(domain: string, kid: string): Promise<Jwk | null> {
   const now = Date.now();
@@ -160,11 +161,30 @@ async function accessKey(domain: string, kid: string): Promise<Jwk | null> {
     } catch (e) {
       // Keep using stale keys through a short outage rather than locking everyone out. Keys are only replaced by a
       // successful fetch, so a failure can't remove a key that has been revoked.
-      if (!cached) throw e;
+      if (!cached) {
+        console.error(
+          JSON.stringify({
+            msg: 'Access JWKS fetch failed; no cached keys, so sign-in cannot be checked',
+            err: String(e),
+          }),
+        );
+        throw new IdentityUnavailableError(`Access JWKS: ${String(e)}`);
+      }
       console.error(JSON.stringify({ msg: 'Access JWKS refetch failed; using cached keys', err: String(e) }));
     }
   }
-  return (jwksCache?.domain === domain ? jwksCache.keys : []).find((k) => k.kid === kid) ?? null;
+  // (f033125f) No keys at all for this team (a fresh isolate during an Access outage, inside the refetch throttle after
+  // a failed fetch): the token can't be checked either way, which is not the same as a token that fails the check.
+  if (jwksCache?.domain !== domain) throw new IdentityUnavailableError('Access JWKS: no keys fetched yet');
+  return jwksCache.keys.find((k) => k.kid === kid) ?? null;
+}
+
+/**
+ * Sign-in couldn't be checked just now (f033125f): the identity provider's keys can't be fetched and none are cached.
+ * The person may well be signed in and the setup right, so callers say "try again" (503), never "not signed in".
+ */
+export class IdentityUnavailableError extends Error {
+  override name = 'IdentityUnavailableError';
 }
 
 /** For tests: forget the cached keys and the refetch throttle. */
@@ -233,7 +253,8 @@ export async function verifyAccessJwt(
     if (typeof claims.nbf === 'number' && claims.nbf > t + SKEW_SECONDS) return null;
     if (typeof claims.sub !== 'string' || !claims.sub) return null;
     return claims;
-  } catch {
+  } catch (e) {
+    if (e instanceof IdentityUnavailableError) throw e; // (couldn't check is not invalid: f033125f)
     return null;
   }
 }

@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- During a Cloudflare Access outage, the consent page no longer says "You aren't signed in" and blames the setup. When
+  Access's signing keys can't be fetched and none are cached, it answers 503 "Sign-in couldn't be checked just now. Try
+  again in a minute." with `Retry-After: 60`, and the failure is logged. A token that fails the check still gets 401.
+
 ## [0.3.0] - 2026-12-18
 
 Suggestions while people fill in prompts and resource addresses, a rate limit per signed-in connection, and prompts
