@@ -414,6 +414,39 @@ export const invoice: ResourceTemplate = {
   with the ids of notes the caller can read.
 - Leave both lists empty and the server doesn't declare the resources capability at all.
 
+### When something fails
+
+A failure never shows the caller an exception, SQL or stack trace. The caller gets a short fixed message, and the
+details go to the Worker's logs as one JSON line, with a `msg` field you can filter and alert on in Workers Logs
+(observability is on in `wrangler.jsonc`).
+
+| `msg` in the log                                                         | What happened                                                                    | What the caller sees                                                                                                                                                                                                                                                                             |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `tool error`                                                             | A tool threw anything but a `ToolError`                                          | A tool result with `isError`: "Something went wrong running this tool. Try again shortly." For a `write: true` tool: "Something went wrong, and this change may already have been made. Check before trying again."                                                                              |
+| `prompt error`                                                           | A prompt's `get` threw anything but a `ToolError`                                | JSON-RPC error `-32603`: "Something went wrong building this prompt. Try again shortly."                                                                                                                                                                                                         |
+| `resource error`                                                         | A resource's `read` threw anything but a `ToolError`                             | JSON-RPC error `-32603`: "Something went wrong reading this resource. Try again shortly."                                                                                                                                                                                                        |
+| `completion error`                                                       | A completer threw                                                                | JSON-RPC error `-32603`: "Something went wrong suggesting values. Try again shortly."                                                                                                                                                                                                            |
+| `unhandled error`                                                        | Anything else thrown while a request was handled, such as a database outage      | HTTP 500 in the route's own format, all saying "Something went wrong. Try again shortly.": a JSON-RPC error `-32603` with CORS headers on `/mcp` and `/public`, `server_error` JSON on `/oauth/token`, `/oauth/register` and `/oauth/revoke`, and an error page on the consent and `/dev/` pages |
+| `audit write failed`                                                     | The `tool_calls` row for a call couldn't be written                              | Nothing: the answer has already gone. The row isn't retried, so that call is missing from the audit trail.                                                                                                                                                                                       |
+| `last_used_at write failed`                                              | The connection's last-used time couldn't be saved                                | Nothing: the call goes ahead. `my_connections` shows an older time.                                                                                                                                                                                                                              |
+| `Access JWKS refetch failed; using cached keys`                          | Cloudflare Access's signing keys couldn't be fetched, and older ones were cached | Nothing: sign-in is checked with the cached keys.                                                                                                                                                                                                                                                |
+| `Access JWKS fetch failed; no cached keys, so sign-in cannot be checked` | The same, with no keys cached                                                    | On the consent page, HTTP 503 with `Retry-After: 60`: "Sign-in couldn't be checked just now. Try again in a minute."                                                                                                                                                                             |
+
+A `ToolError` is how a tool, prompt or resource refuses on purpose: its message reaches the assistant as written,
+and nothing is logged. A database outage during a tool call is a `tool error`, and anywhere else it is an
+`unhandled error`, so on `/mcp` before a tool runs (checking the token, say) the assistant gets the 500 and can retry.
+
+A database failure while the server is writing never leaves a half-done change:
+
+- **Consent.** The grant, the code and the deletion of the pending request are one transaction. If it fails, the
+  person sees the error page, and pressing Allow again works.
+- **Token exchange and refresh.** The code or refresh token is marked used in the same transaction that writes the
+  new tokens. If it fails, the client gets `server_error`, and its retry with the same code or refresh token works
+  rather than being taken for reuse.
+
+The daily clean-up (`scheduled`) isn't caught: a failure shows as a failed cron run in the dashboard, and the next
+day's run removes what this one didn't.
+
 ### Limits
 
 - Stateless JSON responses only. There's no SSE stream, no server-to-client requests and no resumable sessions. Tools
