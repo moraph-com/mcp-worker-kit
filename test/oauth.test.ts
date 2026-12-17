@@ -182,6 +182,42 @@ describe('authorization code with PKCE', () => {
   });
 
   // RFC 6749 §4.1.2: a replayed code means it leaked, so every token issued from it is revoked too.
+  // (66e6e847) the code is claimed in the batch that issues the tokens: a D1 failure there leaves it for the retry
+  it('a D1 failure while issuing leaves the code working for the retry, and the connection open', async () => {
+    const k = setup();
+    const c = await registerClient(k);
+    const { verifier, challenge } = await pkce();
+    const code = (await authorizeFlow(k, c.client_id, challenge)).get('code')!;
+    const batch = k.db.batch.bind(k.db);
+    let failed = 0;
+    (k.db as any).batch = async (stmts: any[]) => {
+      if (!failed && stmts.some((s) => /INSERT INTO oauth_tokens/.test(s.sql))) {
+        failed++;
+        throw new Error('D1_ERROR: Network connection lost.');
+      }
+      return batch(stmts);
+    };
+    const first = await exchange(k, c.client_id, code, verifier).catch(() => null);
+    assert.equal(failed, 1, 'the batch failed once');
+    assert.ok(!first || first.status >= 500, 'the failed exchange is a server error');
+    const retry = await exchange(k, c.client_id, code, verifier);
+    assert.equal(retry.status, 200, await retry.clone().text());
+    assert.equal(k.rows('SELECT revoked_by FROM oauth_grants')[0].revoked_by, null, 'the grant is not revoked');
+    // and the code is spent now: a third use is reuse, as before
+    assert.equal((await exchange(k, c.client_id, code, verifier)).status, 400);
+  });
+
+  // (66e6e847) a failed check still burns the code: it can't be tried again with another verifier
+  it('a code that fails PKCE is spent: the right verifier afterwards is refused', async () => {
+    const k = setup();
+    const c = await registerClient(k);
+    const { verifier, challenge } = await pkce();
+    const code = (await authorizeFlow(k, c.client_id, challenge)).get('code')!;
+    const wrong = await exchange(k, c.client_id, code, 'x'.repeat(43));
+    assert.equal(wrong.status, 400);
+    assert.equal((await exchange(k, c.client_id, code, verifier)).status, 400);
+  });
+
   it('revokes the grant when a code is used twice', async () => {
     const k = setup();
     const c = await registerClient(k);
@@ -313,6 +349,30 @@ describe('refresh tokens', () => {
     assert.equal((await mcp(k, '/mcp', 'ping', {}, n.access_token)).status, 401);
     assert.equal((await refresh(k, t.clientId, n.refresh_token)).status, 400);
     assert.equal(k.rows('SELECT revoked_by FROM oauth_grants')[0].revoked_by, 'refresh_reuse');
+  });
+
+  // (66e6e847) a D1 failure while the new pair is written used to leave the refresh token marked used with no new
+  // one: the client's retry was taken for theft and ended the connection. Claim, drop and insert are one batch now.
+  it('a D1 failure mid-refresh leaves the refresh token working for the retry, and the connection open', async () => {
+    const k = setup();
+    const t = await connect(k);
+    const batch = k.db.batch.bind(k.db);
+    let failed = 0;
+    (k.db as any).batch = async (stmts: any[]) => {
+      if (!failed && stmts.some((s) => /INSERT INTO oauth_tokens/.test(s.sql))) {
+        failed++;
+        throw new Error('D1_ERROR: Network connection lost.');
+      }
+      return batch(stmts);
+    };
+    const first = await refresh(k, t.clientId, t.refresh_token).catch(() => null);
+    assert.equal(failed, 1, 'the batch failed once');
+    assert.ok(!first || first.status >= 500, 'the failed refresh is a server error');
+    const retry = await refresh(k, t.clientId, t.refresh_token);
+    assert.equal(retry.status, 200, await retry.clone().text());
+    const n = (await retry.json()) as any;
+    assert.equal((await mcp(k, '/mcp', 'ping', {}, n.access_token)).status, 200);
+    assert.equal(k.rows('SELECT revoked_by FROM oauth_grants')[0].revoked_by, null, 'the grant is not revoked');
   });
 
   it("refuses another client's refresh token", async () => {

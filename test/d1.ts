@@ -76,10 +76,10 @@ export function createD1(opts: { latency?: boolean } = {}) {
       await tick(!!opts.latency);
       db.exec('BEGIN');
       try {
-        // (274da983) each statement's changes, as D1's batch gives them (src/oauth.ts continueAuth reads the grant's)
         const out = stmts.map((s) => {
-          const r = s.runSync();
-          return { success: true, results: [], meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
+          const r = s.runSync() as { changes?: number | bigint };
+          // (66e6e847) as D1's batch: each statement's changes, so a caller can tell a conditional write from none
+          return { success: true, results: [], meta: { changes: Number(r?.changes ?? 0) } };
         });
         db.exec('COMMIT');
         return out;
