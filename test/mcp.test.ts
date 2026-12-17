@@ -596,7 +596,7 @@ describe('optional rate limiter', () => {
 });
 
 describe('database failures (475b67ba)', () => {
-  it("a tool whose query fails tells the assistant only that something went wrong, and the audit row records it", async () => {
+  it('a tool whose query fails tells the assistant only that something went wrong, and the audit row records it', async () => {
     const k = setup();
     const t = await connect(k, { write: false });
     k.db.failNext(/FROM notes/);
@@ -608,13 +608,26 @@ describe('database failures (475b67ba)', () => {
       assert.equal(r.status, 200);
       assert.equal(r.body.result.isError, true);
       assert.match(r.body.result.content[0].text, /Something went wrong running this tool/);
-      assert.doesNotMatch(JSON.stringify(r.body), /D1_ERROR|FROM notes/, 'no SQL or database error reaches the assistant');
-      assert.ok(logged.some((l) => l.includes('tool error') && l.includes('D1_ERROR')), 'the details go to the log');
+      assert.doesNotMatch(
+        JSON.stringify(r.body),
+        /D1_ERROR|FROM notes/,
+        'no SQL or database error reaches the assistant',
+      );
+      assert.ok(
+        logged.some((l) => l.includes('tool error') && l.includes('D1_ERROR')),
+        'the details go to the log',
+      );
       const [call] = k.rows('SELECT tool, ok, error FROM tool_calls');
       assert.deepEqual([call.tool, call.ok], ['search_notes', 0]);
       assert.match(String(call.error), /Something went wrong running this tool/);
       // the failure was used up: the same call works again
-      const again = await mcp(k, '/mcp', 'tools/call', { name: 'search_notes', arguments: { query: 'x' } }, t.access_token);
+      const again = await mcp(
+        k,
+        '/mcp',
+        'tools/call',
+        { name: 'search_notes', arguments: { query: 'x' } },
+        t.access_token,
+      );
       assert.equal(again.body.result.isError, undefined);
     } finally {
       console.error = quiet;
@@ -623,12 +636,14 @@ describe('database failures (475b67ba)', () => {
 
   it('a failure set up for one statement of a batch rolls the whole batch back', async () => {
     const k = setup();
-    const before = k.rows('SELECT COUNT(*) n FROM notes')[0].n;
+    const count = () => Number(k.rows('SELECT COUNT(*) n FROM notes')[0].n);
+    const before = count();
     k.db.failNext((sql) => sql.includes("'b2'"));
-    const ins = (id: string) => k.db.prepare(`INSERT INTO notes (id, owner_id, title, body) VALUES ('${id}', NULL, 't', 'b')`);
+    const ins = (id: string) =>
+      k.db.prepare(`INSERT INTO notes (id, owner_id, title, body) VALUES ('${id}', NULL, 't', 'b')`);
     await assert.rejects(k.db.batch([ins('b1'), ins('b2')]), /D1_ERROR/);
-    assert.equal(k.rows('SELECT COUNT(*) n FROM notes')[0].n, before, 'b1 was rolled back with the batch');
+    assert.equal(count(), before, 'b1 was rolled back with the batch');
     await k.db.batch([ins('b1'), ins('b2')]);
-    assert.equal(k.rows('SELECT COUNT(*) n FROM notes')[0].n, before + 2, 'used up: the same batch then runs');
+    assert.equal(count(), before + 2, 'used up: the same batch then runs');
   });
 });

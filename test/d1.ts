@@ -97,7 +97,10 @@ export function createD1(opts: { latency?: boolean } = {}) {
   return {
     sqlite: db,
     prepare: (sql: string) => new Statement(db, sql, [], !!opts.latency, failures),
-    failNext(match: RegExp | ((sql: string) => boolean), error: Error = new Error('D1_ERROR: failure set up by the test')) {
+    failNext(
+      match: RegExp | ((sql: string) => boolean),
+      error: Error = new Error('D1_ERROR: failure set up by the test'),
+    ) {
       failures.push({ match: typeof match === 'function' ? match : (sql) => match.test(sql), error });
     },
     async batch(stmts: Statement[]) {
