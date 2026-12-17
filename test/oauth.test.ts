@@ -425,18 +425,33 @@ describe('approving a connection request', () => {
   async function pending(k: ReturnType<typeof setup>) {
     const c = await registerClient(k);
     const { challenge } = await pkce();
-    const qs = new URLSearchParams({ response_type: 'code', client_id: c.client_id, redirect_uri: REDIRECT, code_challenge: challenge, code_challenge_method: 'S256', state: 'xyz', scope: 'read', resource: `${ORIGIN}/mcp` });
+    const qs = new URLSearchParams({
+      response_type: 'code',
+      client_id: c.client_id,
+      redirect_uri: REDIRECT,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state: 'xyz',
+      scope: 'read',
+      resource: `${ORIGIN}/mcp`,
+    });
     const a = await k.call(`/oauth/authorize?${qs}`);
     const cookie = `${a.headers.getSetCookie()[0].split(';')[0]}; ${await devLogin(k)}`;
     const next = a.headers.get('location')!;
-    const approve = () => k.call(next, { ...form({ decision: 'approve' }), headers: { 'content-type': 'application/x-www-form-urlencoded', origin: ORIGIN, cookie } });
+    const approve = () =>
+      k.call(next, {
+        ...form({ decision: 'approve' }),
+        headers: { 'content-type': 'application/x-www-form-urlencoded', origin: ORIGIN, cookie },
+      });
     return { approve };
   }
 
   it('keeps the request when saving the approval fails, so Allow works when pressed again', async () => {
     const k = setup();
     const { approve } = await pending(k);
-    k.db.sqlite.exec("CREATE TRIGGER fail_grant BEFORE INSERT ON oauth_grants BEGIN SELECT RAISE(ABORT, 'D1_ERROR: storage busy'); END;");
+    k.db.sqlite.exec(
+      "CREATE TRIGGER fail_grant BEFORE INSERT ON oauth_grants BEGIN SELECT RAISE(ABORT, 'D1_ERROR: storage busy'); END;",
+    );
     await assert.rejects(approve());
     assert.equal(k.rows('SELECT * FROM oauth_requests').length, 1, 'the request is still there');
     assert.equal(k.rows('SELECT * FROM oauth_grants').length, 0);
@@ -462,7 +477,11 @@ describe('approving a connection request', () => {
     const k = setup(undefined, { latency: true });
     const { approve } = await pending(k);
     const both = await Promise.all([approve(), approve()]);
-    assert.deepEqual(both.map((r) => r.status).sort(), [302, 400], 'one approval wins; the other is told the request has expired');
+    assert.deepEqual(
+      both.map((r) => r.status).sort(),
+      [302, 400],
+      'one approval wins; the other is told the request has expired',
+    );
     assert.equal(k.rows('SELECT * FROM oauth_grants').length, 1);
     assert.equal(k.rows('SELECT * FROM oauth_codes').length, 1);
   });
