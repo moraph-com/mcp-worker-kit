@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-18
+
+Checks with the official MCP SDK client, CI running them, and updated development dependencies. Nothing changes in the
+Worker itself. No new migration.
+
 ### Added
 
 - `npm run test:workerd` also connects the official MCP TypeScript SDK client and uses every feature on `/public`
@@ -13,6 +18,18 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `npm run test:workerd` also signs the SDK client in to `/mcp` through the kit's OAuth server, the way an assistant
   does (discovery, dynamic registration, PKCE, consent, token exchange), then calls a write tool and a signed-in
   prompt.
+- CI runs `npm run test:workerd` once per run (Node 24) (#98).
+- The README shows how to connect from your own code with the official MCP SDK, in a type-checked example (#101).
+
+### Security
+
+- The lockfile takes `semver` 7.8.6, for a moderate denial-of-service advisory in a development dependency (#99). The
+  deployed Worker has no runtime dependencies and was never exposed.
+
+### Changed
+
+- CI: pull requests from forks always run on GitHub-hosted runners, never self-hosted (#95).
+- Development dependencies updated within their ranges, Wrangler 4.176 among them (#100).
 
 ## [0.5.3] - 2026-12-18
 
@@ -224,7 +241,8 @@ First public release.
 - Tooling: TypeScript type checks, ESLint (typescript-eslint, type-aware), Prettier, `node:test` suite against an
   in-memory D1, CI on Node 22 and 24 with SHA-pinned actions, Dependabot, issue and PR templates, Code of Conduct.
 
-[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.3...HEAD
+[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.4...HEAD
+[0.5.4]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.0...v0.5.1

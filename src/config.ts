@@ -8,7 +8,7 @@
  */
 
 /** Sent as `serverInfo` on `initialize`, and shown on the info and consent pages. */
-export const SERVER = { name: 'mcp-worker-kit', title: 'MCP Worker Kit', version: '0.5.3' };
+export const SERVER = { name: 'mcp-worker-kit', title: 'MCP Worker Kit', version: '0.5.4' };
 
 /**
  * MCP protocol versions this server speaks, newest first. `initialize` answers with the client's version when it's
