@@ -51,7 +51,7 @@ import { MAX_PROMPT_ARGUMENT, type Prompt } from './prompts/types.ts';
 import { RESOURCE_TEMPLATES, RESOURCES } from './resources/index.ts';
 import { matchTemplate, type Resource, type ResourceTemplate, type ResourceText } from './resources/types.ts';
 import { TOOLS } from './tools/index.ts';
-import { ToolError, type Tool, type ToolContext } from './tools/types.ts';
+import { ToolError, type ResourceLink, type Tool, type ToolContext } from './tools/types.ts';
 import { check } from './tools/validate.ts';
 import { CORS, isJson, json, q, readBody } from './util.ts';
 
@@ -296,6 +296,7 @@ async function call(c: ToolContext, t: Tool, args: Record<string, unknown>) {
     return toolError(invalid);
   }
   let data: unknown;
+  let links: ResourceLink[];
   try {
     data = await t.run(c, args);
     // A result that breaks the tool's own outputSchema is the tool's bug, not something the assistant can fix: it is
@@ -305,6 +306,7 @@ async function call(c: ToolContext, t: Tool, args: Record<string, unknown>) {
       const wrong = isPlainObject(data) ? check(data, t.outputSchema, 'result') : 'result must be an object.';
       if (wrong) throw new Error(`The result didn't match the tool's outputSchema: ${wrong}`);
     }
+    links = t.links?.(data) ?? [];
   } catch (e) {
     // Only a ToolError's message reaches the assistant. Anything else could carry SQL, stack traces or internal
     // names, so the assistant gets a generic message and the details go to the Worker's logs. A write tool can fail
@@ -325,7 +327,10 @@ async function call(c: ToolContext, t: Tool, args: Record<string, unknown>) {
   // structuredContent must be a JSON object (MCP 2025-06-18+). Any other value goes out as text only. The text copy is
   // kept for clients that predate structuredContent ("SHOULD also return the serialized JSON in a TextContent block").
   return {
-    content: [{ type: 'text', text: JSON.stringify(data, null, 2) }],
+    content: [
+      { type: 'text', text: JSON.stringify(data, null, 2) },
+      ...links.map((l) => ({ type: 'resource_link', ...l })),
+    ],
     ...(isPlainObject(data) ? { structuredContent: data } : {}),
   };
 }

@@ -35,6 +35,15 @@ export interface ToolContext {
  * One MCP tool (MCP 2025-11-25 server/tools). `name`, `title`, `description`, `inputSchema` and `annotations` are
  * sent to clients by `tools/list`. `access`, `write` and `run` stay on the server.
  */
+/** A link to a resource, sent as a `resource_link` content block after the result's text. */
+export interface ResourceLink {
+  uri: string;
+  name: string;
+  title?: string;
+  description?: string;
+  mimeType?: string;
+}
+
 export interface Tool {
   /** Unique, 1–128 characters of `A-Z a-z 0-9 _ - .` (checked at startup in `tools/index.ts`). */
   name: string;
@@ -60,6 +69,12 @@ export interface Tool {
     idempotentHint?: boolean;
     openWorldHint?: boolean;
   };
+  /**
+   * Optional: links to resources in a result (MCP 2025-06-18+ `resource_link` content), so a client can open what the
+   * tool found (see `search_notes`). Called with what `run` returned, after any `outputSchema` check. Link only to
+   * resources the caller can read: reading one still checks access, but a link to one they can't is a dead end.
+   */
+  links?(data: unknown): ResourceLink[];
   /** Who may see and call this tool. See the file header. */
   access: 'public' | 'signed_in' | ((user: User) => boolean);
   /** True if the tool changes anything. It then requires the `write` scope on signed-in connections. */

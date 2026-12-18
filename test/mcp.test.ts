@@ -793,3 +793,58 @@ describe('outputSchema', () => {
     }
   });
 });
+
+describe('resource links in tool results', () => {
+  it('search_notes links each note it found, and only those', async () => {
+    const k = setup();
+    const t = await connect(k, { write: true });
+    const call = (name: string, args: object, token?: string) =>
+      mcp(k, token ? '/mcp' : '/public', 'tools/call', { name, arguments: args }, token).then((r) => r.body.result);
+    const mine = await call('create_note', { title: 'Mine', body: 'private' }, t.access_token);
+    const found = await call('search_notes', { query: 'Mine' }, t.access_token);
+    const links = found.content.filter((b: { type: string }) => b.type === 'resource_link');
+    assert.deepEqual(links, [
+      {
+        type: 'resource_link',
+        uri: `note://${mine.structuredContent.id}`,
+        name: mine.structuredContent.id,
+        title: 'Mine',
+        mimeType: 'text/markdown',
+      },
+    ]);
+    assert.equal(found.content[0].type, 'text', 'the text copy comes first, for clients without links');
+    const anonymous = await call('search_notes', { query: 'Mine' });
+    assert.equal(
+      anonymous.content.filter((b: { type: string }) => b.type === 'resource_link').length,
+      0,
+      'no link to a note the caller cannot see',
+    );
+  });
+
+  it('a tool whose links() throws gives the generic message, like any tool bug', async () => {
+    const k = setup();
+    const t = await connect(k, { write: false });
+    const broken: Tool = {
+      name: 'broken_links',
+      title: 'broken',
+      description: 'test',
+      inputSchema: { type: 'object' },
+      access: 'signed_in',
+      run: async () => ({ ok: true }),
+      links: () => {
+        throw new Error('links bug');
+      },
+    };
+    TOOLS.push(broken);
+    const quiet = console.error;
+    console.error = () => {};
+    try {
+      const r = await mcp(k, '/mcp', 'tools/call', { name: 'broken_links', arguments: {} }, t.access_token);
+      assert.equal(r.body.result.isError, true);
+      assert.match(r.body.result.content[0].text, /Something went wrong running this tool/);
+    } finally {
+      console.error = quiet;
+      TOOLS.splice(TOOLS.indexOf(broken), 1);
+    }
+  });
+});
