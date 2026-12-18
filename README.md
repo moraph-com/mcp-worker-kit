@@ -168,7 +168,7 @@ official MCP TypeScript SDK client (`@modelcontextprotocol/sdk`, a development d
 `/public` as a real assistant would: tools, prompts, resources, templates and completions. Last, the SDK connects to
 `/mcp` the whole way an assistant signs in: discovery, dynamic client registration, PKCE, the consent screen (played
 through the development sign-in, which this local server turns on) and the token exchange, then calls a write tool and
-a signed-in prompt. It takes about a minute,
+a signed-in prompt. Finally it runs the daily clean-up (the cron handler) once, in the real runtime. It takes about a minute,
 so it isn't part of `npm test`. Run it before a release and after changing migrations or dependencies.
 
 ## Deployment
