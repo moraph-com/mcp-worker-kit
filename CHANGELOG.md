@@ -5,6 +5,20 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- OpenID Connect sign-in, from a second independent review of 0.5.0:
+  - The allowlist is checked again on every consent screen, tool call and refresh, not only at sign-in, so removing a
+    domain or address from `OIDC_ALLOWED_DOMAINS` or `OIDC_ALLOWED_EMAILS` ends those connections at once.
+    Connections made under another provider end when OpenID Connect takes over.
+  - Under Google, admission by domain also needs the `hd` (hosted domain) claim to match, because Google keeps a
+    personal account made with a company address marked verified after the person has left the company.
+  - "Not you?" now makes the provider sign someone in afresh (`prompt=login`) instead of returning the same person.
+  - Emails must be plain ASCII to match the allowlist or `ADMIN_EMAILS` (a look-alike such as the Kelvin sign lowered
+    to `k`). Keys under 2048 bits are refused even when padded with leading zero bytes. A return path outside
+    printable ASCII falls back to `/` instead of failing the sign-in. `/oidc/logout` is rate limited.
+  - The README no longer suggests `users.roles` for admins under Entra ID, which the provider never read.
+
 ## [0.5.0] - 2026-12-18
 
 Built-in OpenID Connect sign-in, so teams on Okta, Auth0, Microsoft Entra ID, Google or Keycloak no longer write their

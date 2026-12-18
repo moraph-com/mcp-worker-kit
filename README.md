@@ -302,13 +302,17 @@ Then say **who may sign in**, because a provider will often sign in people who s
 Google account, or anyone your tenant lets sign up). `OIDC_ALLOWED_DOMAINS` (for example `example.com`) admits verified
 emails at those domains, and `OIDC_ALLOWED_EMAILS` admits listed addresses. If your provider already limits who can
 sign in, such as a single-tenant Entra ID or Okta directory, set `OIDC_ALLOW_ANY_USER=1` instead. Never use that with
-Google or a provider open to sign-ups. Until one of these is set, nobody can sign in, and the sign-in page says so.
+Google or a provider open to sign-ups. Until one of these is set, nobody can sign in, and the sign-in page says so. The
+list is checked again on every request, so taking a domain or address off it ends those connections at once. With
+Google, a domain on the list also needs Google's `hd` (hosted domain) claim to match, because Google keeps a personal
+account made with a company address marked verified after the person has left.
 
 Sign-in uses the Authorization Code flow with PKCE, a `state` bound to the browser by a cookie and a `nonce`. The ID
 token must be RS256-signed by a key from the provider's published key set, from the configured issuer, for this
 client, in date and carrying the nonce, or the sign-in is refused. The provider's discovery document must name the
 same issuer. `ADMIN_EMAILS` gives the `admin` role, but only for an email the provider marks as verified
-(`email_verified`; Entra ID doesn't send it, so there use `users.roles` instead). The consent screen offers "Not you?"
+(`email_verified`; Entra ID doesn't send it, so under Entra ID `ADMIN_EMAILS` never applies and an admin role
+needs your own `IdentityProvider`). The consent screen offers "Not you?"
 to sign out. `OIDC_SCOPES` changes the scopes asked for (default `openid email profile`). As with Access, the provider
 is only asked at sign-in, so `GRANT_MAX_DAYS` bounds how long a connection outlives a removal there; `users.disabled_at`
 cuts someone off at once.

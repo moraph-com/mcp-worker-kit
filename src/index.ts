@@ -33,6 +33,7 @@ const ANONYMOUS = new Set([
   '/oauth/revoke',
   '/oidc/login',
   '/oidc/callback',
+  '/oidc/logout',
 ]);
 
 /**

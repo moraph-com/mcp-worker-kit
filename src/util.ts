@@ -150,15 +150,17 @@ export function sameOrigin(request: Request): boolean {
  * A path on this site to return to after signing in. It is always relative and never names another host, so it can't
  * be used as an open redirect.
  *
- * Control characters and backslashes are refused outright. Browsers drop tabs and newlines from URLs and read `\` as
+ * Control characters, spaces, anything outside printable ASCII, and backslashes are refused outright. Browsers drop tabs and newlines from URLs and read `\` as
  * `/`, so `"/\t/evil"` and `"/\\evil"` both mean `"//evil"`, which is protocol-relative and points at another host.
  *
  * @returns `next` itself (cut to 500 characters) if it is safe, otherwise `/`.
  */
 export const safeNext = (next: unknown): string => {
   const s = typeof next === 'string' && next ? next : '/';
-  // eslint-disable-next-line no-control-regex -- matching control characters is the point
-  return s.startsWith('/') && !s.startsWith('//') && !/[\u0000-\u001f\u007f\\]/.test(s) ? s.slice(0, 500) : '/';
+  // Printable ASCII only (no control characters, spaces or anything non-ASCII): a Location header can't carry anything else, so `/中` would fail the redirect.
+  return s.startsWith('/') && !s.startsWith('//') && /^[\x21-\x7e]+$/.test(s) && !s.includes('\\')
+    ? s.slice(0, 500)
+    : '/';
 };
 
 /**

@@ -48,6 +48,8 @@ import {
 
 const STATE_COOKIE = '__Host-kit_oidc_state';
 const SESSION_COOKIE = '__Host-kit_oidc';
+/** Set by sign-out, so the next sign-in asks the provider to sign someone in afresh. */
+const SWITCH_COOKIE = '__Host-kit_oidc_switch';
 /** How long the person has to finish signing in at the provider. */
 const LOGIN_MINUTES = 10;
 /** How long a sign-in lasts for the consent screen. Connections themselves last GRANT_MAX_DAYS. */
@@ -193,8 +195,13 @@ export async function verifyIdToken(
     // crit names extensions the verifier must understand; this one understands none (RFC 7515 §4.1.11).
     if (!isRecord(header) || header.alg !== 'RS256' || header.crit !== undefined) return null;
     const jwk = await signingKey(doc.jwks_uri, typeof header.kid === 'string' ? header.kid : undefined);
-    // The key must be meant for RS256 (if it says) and at least 2048 bits (a 342-character base64url modulus).
-    if (!jwk || (jwk.alg !== undefined && jwk.alg !== 'RS256') || typeof jwk.n !== 'string' || jwk.n.length < 342)
+    // The key must be meant for RS256 (if it says) and at least 2048 bits, counted without leading zero padding.
+    if (
+      !jwk ||
+      (jwk.alg !== undefined && jwk.alg !== 'RS256') ||
+      typeof jwk.n !== 'string' ||
+      modulusBits(jwk.n) < 2048
+    )
       return null;
     const key = await crypto.subtle.importKey(
       'jwk',
@@ -247,15 +254,42 @@ const list = (v: string | undefined) =>
     .map((s) => s.trim())
     .filter(Boolean);
 
+/** Plain ASCII only: lower-casing a look-alike such as the Kelvin sign (U+212A) would otherwise turn it into `k`. */
+const ASCII_EMAIL = /^[\x21-\x7e]+@[\x21-\x7e]+$/;
+
 /**
- * Whether this person may sign in: a verified email in `OIDC_ALLOWED_EMAILS` or at a domain in `OIDC_ALLOWED_DOMAINS`,
- * or anyone the provider vouches for when `OIDC_ALLOW_ANY_USER=1`. With none configured, nobody.
+ * Whether this person may use the server: a verified email in `OIDC_ALLOWED_EMAILS` or at a domain in
+ * `OIDC_ALLOWED_DOMAINS`, or anyone the provider vouches for when `OIDC_ALLOW_ANY_USER=1`. With none configured,
+ * nobody. Checked at sign-in ({@link admits}) and again on every consent screen, tool call and refresh, so taking a
+ * domain or address off the list takes effect at once.
  */
 export function allowed(email: string | null, env: Env): boolean {
   if (env.OIDC_ALLOW_ANY_USER === '1') return true;
-  if (!email) return false;
+  if (!email || !ASCII_EMAIL.test(email)) return false;
   const domain = email.slice(email.lastIndexOf('@') + 1);
   return list(env.OIDC_ALLOWED_EMAILS).includes(email) || list(env.OIDC_ALLOWED_DOMAINS).includes(domain);
+}
+
+/**
+ * {@link allowed}, plus one rule at sign-in for Google. Google marks a personal account made with a company address
+ * as verified, and keeps it so after the person leaves; only the `hd` (hosted domain) claim shows the company manages
+ * the account now. So under Google, admission by domain needs `hd` to be that domain. Admission by a listed address
+ * or by `OIDC_ALLOW_ANY_USER` doesn't.
+ */
+export function admits(email: string | null, claims: Record<string, unknown>, issuer: string, env: Env): boolean {
+  if (!allowed(email, env)) return false;
+  if (env.OIDC_ALLOW_ANY_USER === '1' || list(env.OIDC_ALLOWED_EMAILS).includes(email ?? '')) return true;
+  const google = new URL(issuer).hostname === 'accounts.google.com';
+  return !google || claims.hd === email!.slice(email!.lastIndexOf('@') + 1);
+}
+
+/** The size of an RSA modulus in bits, leading zero bytes and bits not counted. */
+export function modulusBits(n: string): number {
+  const bytes = b64urlDecode(n);
+  let i = 0;
+  while (i < bytes.length && bytes[i] === 0) i++;
+  if (i === bytes.length) return 0;
+  return (bytes.length - i) * 8 - (Math.clz32(bytes[i]) - 24);
 }
 const allowListSet = (env: Env) =>
   env.OIDC_ALLOW_ANY_USER === '1' ||
@@ -287,18 +321,23 @@ export const oidcProvider: IdentityProvider = {
       await sha256(token),
       sqlTime(Date.now()),
     );
-    return row ? { id: row.id, name: row.name, email: row.email, roles: rolesFor(row.email, env) } : null;
+    // Only this provider's users, and only while the allowlist still admits them.
+    if (!row || !row.id.startsWith('oidc:') || !allowed(row.email, env)) return null;
+    return { id: row.id, name: row.name, email: row.email, roles: rolesFor(row.email, env) };
   },
   loginUrl: (next) => `/oidc/login?next=${encodeURIComponent(next)}`,
   logoutUrl: (next) => `/oidc/logout?next=${encodeURIComponent(next)}`,
-  // As under Access: the users table decides (disabled_at), and roles follow ADMIN_EMAILS as it is now.
+  // On every tool call and refresh: the users table decides (disabled_at), the allowlist must still admit the person,
+  // and roles follow ADMIN_EMAILS as it is now. Connections made under another provider end when this one takes over.
   async lookupUser(id, env) {
+    if (!id.startsWith('oidc:')) return null;
     const u = await one<{ id: string; name: string; email: string | null }>(
       env,
       'SELECT id, name, email FROM users WHERE id = ? AND disabled_at IS NULL',
       id,
     );
-    return u ? { id: u.id, name: u.name, email: u.email, roles: rolesFor(u.email, env) } : null;
+    if (!u || !allowed(u.email, env)) return null;
+    return { id: u.id, name: u.name, email: u.email, roles: rolesFor(u.email, env) };
   },
   async routes(request, env, url) {
     if (!['/oidc/login', '/oidc/callback', '/oidc/logout'].includes(url.pathname)) return null;
@@ -308,14 +347,15 @@ export const oidcProvider: IdentityProvider = {
       // a forged sign-out only signs someone out.
       const token = parseCookies(request)[SESSION_COOKIE];
       if (token) await q(env, 'DELETE FROM oidc_sessions WHERE token_hash = ?', await sha256(token)).run();
-      return new Response(null, {
-        status: 302,
-        headers: {
-          location: safeNext(url.searchParams.get('next')),
-          'cache-control': 'no-store',
-          'set-cookie': `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`,
-        },
-      });
+      const headers = new Headers({ location: safeNext(url.searchParams.get('next')), 'cache-control': 'no-store' });
+      headers.append('set-cookie', `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+      // The provider may still have the previous person signed in. Ask it to sign someone in afresh next time, or
+      // "Not you?" would bring the same person straight back.
+      headers.append(
+        'set-cookie',
+        `${SWITCH_COOKIE}=1; Path=/; Max-Age=${LOGIN_MINUTES * 60}; HttpOnly; Secure; SameSite=Lax`,
+      );
+      return new Response(null, { status: 302, headers });
     }
     if (!allowListSet(env))
       return failPage(
@@ -357,15 +397,18 @@ export const oidcProvider: IdentityProvider = {
         code_challenge_method: 'S256',
       }))
         to.searchParams.set(k, v);
-      return new Response(null, {
-        status: 302,
-        headers: {
-          location: to.toString(),
-          'cache-control': 'no-store',
-          // Lax: the provider sends the browser back with a top-level GET, which Lax allows.
-          'set-cookie': `${STATE_COOKIE}=${state}; Path=/; Max-Age=${LOGIN_MINUTES * 60}; HttpOnly; Secure; SameSite=Lax`,
-        },
-      });
+      const switching = parseCookies(request)[SWITCH_COOKIE] === '1';
+      // prompt=login (OpenID Connect Core §3.1.2.1): after "Not you?", the provider asks who is signing in.
+      if (switching) to.searchParams.set('prompt', 'login');
+      const headers = new Headers({ location: to.toString(), 'cache-control': 'no-store' });
+      // Lax: the provider sends the browser back with a top-level GET, which Lax allows.
+      headers.append(
+        'set-cookie',
+        `${STATE_COOKIE}=${state}; Path=/; Max-Age=${LOGIN_MINUTES * 60}; HttpOnly; Secure; SameSite=Lax`,
+      );
+      if (switching)
+        headers.append('set-cookie', `${SWITCH_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`);
+      return new Response(null, { status: 302, headers });
     }
 
     // /oidc/callback
@@ -433,7 +476,7 @@ export const oidcProvider: IdentityProvider = {
     // An email the provider hasn't verified is never trusted for ADMIN_EMAILS.
     const email =
       typeof claims.email === 'string' && claims.email_verified === true ? claims.email.toLowerCase() : null;
-    if (!allowed(email, env)) {
+    if (!admits(email, claims, doc.issuer, env)) {
       console.error(JSON.stringify({ msg: 'OIDC sign-in not on the allowlist', verified_email: !!email }));
       return failPage('Your account isn’t allowed to connect assistants to this server.', 403);
     }
