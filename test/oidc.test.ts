@@ -327,6 +327,19 @@ describe('OpenID Connect sign-in', () => {
     assert.equal(back.headers.get('location'), '/');
   });
 
+  it('answers an unexpected failure on its pages with the error page, not JSON', async () => {
+    const k = setup(VARS);
+    k.env.DB = {
+      prepare() {
+        throw new Error('D1_ERROR: overloaded');
+      },
+    } as unknown as D1Database;
+    const res = await k.call('/oidc/login?next=/');
+    assert.equal(res.status, 500);
+    assert.match(res.headers.get('content-type') ?? '', /^text\/html/);
+    assert.doesNotMatch(await res.text(), /D1_ERROR|overloaded/);
+  });
+
   it('is not served when OpenID Connect is not configured', async () => {
     assert.equal((await setup().call('/oidc/login')).status, 404);
   });

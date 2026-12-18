@@ -5,6 +5,22 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `npm run test:workerd` runs the smoke check against the Worker in Cloudflare's runtime (`wrangler dev`), with every
+  migration applied to a fresh local D1.
+
+### Fixed
+
+- Refused prompt requests are recorded in the audit trail, as refused tool calls and resource reads already were: a
+  prompt hidden from the caller, and bad or missing arguments (with a fixed message, never the caller's input). A name
+  that matches no prompt is still not recorded.
+- An unexpected error on the OpenID Connect pages (`/oidc/`) answers with the error page, like the other sign-in pages,
+  instead of plain JSON.
+- Documentation: the secrets list includes `OIDC_CLIENT_SECRET`; Entra ID sign-in needs `OIDC_ALLOW_ANY_USER=1`
+  (it sends no `email_verified`); the failure table lists the OpenID Connect log lines; an outdated milestone link is
+  gone.
+
 ## [0.5.1] - 2026-12-18
 
 Security fixes for OpenID Connect sign-in. If you use it, upgrade from 0.5.0. No new migration.
