@@ -26,9 +26,10 @@ new migration.
 
 ### Fixed
 
-- A database hiccup while refreshing a token, or exchanging a code, no longer ends the person's connection. The token
-  is claimed and the new pair written in one transaction, so a failure rolls back and the client's retry works instead
-  of being taken for theft (#56).
+- A database failure while refreshing a token, or exchanging a code, no longer ends the person's connection when it
+  happens before the new tokens are saved. The token is claimed and the new pair written in one transaction, so such a
+  failure rolls back and the client's retry works instead of being taken for theft (#56). If the save succeeds but the
+  answer is lost on the way back, the retry still counts as reuse and ends the connection, as before.
 - A failed write of a connection's "last used" time no longer fails the `/mcp` request; it is recorded after the
   answer and logged if it fails (#62).
 - An unexpected error while handling a request answers in that route's own format (JSON-RPC on `/mcp` and `/public`,
