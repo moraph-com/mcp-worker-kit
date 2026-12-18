@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-18
+
+Built-in OpenID Connect sign-in, so teams on Okta, Auth0, Microsoft Entra ID, Google or Keycloak no longer write their
+own identity provider. **Apply `migrations/0003_oidc.sql` (`npm run db:migrate`) before deploying.**
+
 ### Added
 
 - OpenID Connect sign-in (`src/oidc.ts`): set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and the secret `OIDC_CLIENT_SECRET` to
@@ -154,7 +159,8 @@ First public release.
 - Tooling: TypeScript type checks, ESLint (typescript-eslint, type-aware), Prettier, `node:test` suite against an
   in-memory D1, CI on Node 22 and 24 with SHA-pinned actions, Dependabot, issue and PR templates, Code of Conduct.
 
-[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.2.0...v0.3.0
