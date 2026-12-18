@@ -96,7 +96,9 @@ export function check(value: unknown, schema: Schema, path = 'arguments'): strin
       if (sub) {
         const e = check(v, sub, `${path}.${label(k)}`);
         if (e) return e;
-      } else if (schema.additionalProperties === false) return `${path}.${label(k)} isn't a known argument.`;
+      } else if (schema.additionalProperties === false)
+        // Arguments are the caller's to fix; anything else (a tool's result) is a field the schema doesn't list.
+        return `${path}.${label(k)} isn't a known ${path.startsWith('arguments') ? 'argument' : 'field'}.`;
     }
   }
   return null;

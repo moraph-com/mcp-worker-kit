@@ -13,6 +13,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
   a string `uri` and `name` and only its known fields are sent, so a link can't change its own block type. Strings are
   only measured when a schema sets a length, so a long string in a result costs nothing to check. Found by an
   independent review of the unreleased changes.
+- A field a tool's result has but its `outputSchema` doesn't list is logged as "isn't a known field", not "argument".
 - `test/sdk.test.ts` lists the tools before calling them signed in, so the SDK really checks those results against
   their output schemas.
 

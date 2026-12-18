@@ -44,6 +44,13 @@ describe('argument checking (validate.ts)', () => {
   ];
   for (const [v, why] of bad) it(`refuses ${JSON.stringify(v)}`, () => assert.match(String(check(v, s)), why));
 
+  it('names an unknown field in a result as a field, not an argument', () => {
+    assert.equal(
+      check({ extra: 1 }, { type: 'object', additionalProperties: false }, 'result'),
+      "result.extra isn't a known field.",
+    );
+  });
+
   it('counts characters, not UTF-16 units', () => {
     assert.equal(check('😀😀😀', { type: 'string', maxLength: 3 }), null);
   });
