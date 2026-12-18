@@ -17,4 +17,7 @@ for (const t of TOOLS) {
   if (!TOOL_NAME.test(t.name)) throw new Error(`Tool name ${JSON.stringify(t.name)} isn't a valid MCP tool name`);
   if (names.has(t.name)) throw new Error(`Two tools are called ${t.name}`);
   names.add(t.name);
+  // MCP: an output schema describes structuredContent, which is always a JSON object.
+  if (t.outputSchema && t.outputSchema.type !== 'object')
+    throw new Error(`Tool ${t.name}: outputSchema must have type "object"`);
 }

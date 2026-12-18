@@ -44,6 +44,13 @@ export interface Tool {
   /** The JSON Schema for the arguments. Enforced before `run`, so the subset `validate.ts` checks is what you can rely on. */
   inputSchema: Schema & { type: 'object' };
   /**
+   * Optional: the JSON Schema of what `run` returns (MCP 2025-06-18+ "Output Schema"). Clients can then rely on the
+   * fields of `structuredContent`. When it is set, `run` must return a plain object that fits it, as the specification
+   * requires: a result that doesn't is treated as a bug in the tool. The assistant gets the generic failure message
+   * and the mismatch goes to the Worker's logs. The same subset as `inputSchema` is checked (see `validate.ts`).
+   */
+  outputSchema?: Schema & { type: 'object' };
+  /**
    * Hints for the client (MCP "Tool annotations"). They're advisory and come from you, so clients may not trust
    * them. They are **not** a security boundary. `access` and `write` are.
    */
