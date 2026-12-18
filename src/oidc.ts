@@ -30,7 +30,7 @@
  */
 import type { Env } from './env.ts';
 import { IdentityUnavailableError, MAX_STALE_SECONDS, type IdentityProvider } from './identity.ts';
-import { hasPendingRequest } from './oauth.ts';
+import { CONNECTIONS_PATH, hasPendingRequest } from './oauth.ts';
 import {
   b64url,
   b64urlDecode,
@@ -51,6 +51,8 @@ const STATE_COOKIE = '__Host-kit_oidc_state';
 const SESSION_COOKIE = '__Host-kit_oidc';
 /** Set by sign-out, so the next sign-in asks the provider to sign someone in afresh. */
 const SWITCH_COOKIE = '__Host-kit_oidc_switch';
+/** The most unfinished sign-ins for the connections page (which has no connection request behind it) at one time. */
+const MAX_OPEN_LOGINS = 1000;
 /** How long the person has to finish signing in at the provider. */
 const LOGIN_MINUTES = 10;
 /** How long a sign-in lasts for the consent screen. Connections themselves last GRANT_MAX_DAYS. */
@@ -378,10 +380,21 @@ export const oidcProvider: IdentityProvider = {
     }
 
     if (url.pathname === '/oidc/login') {
-      if (!(await hasPendingRequest(request, env)))
-        return failPage(
-          'Start connecting from your assistant: this page is part of that, and can’t be opened on its own.',
+      // Signing in answers a connection request, which /oauth/authorize limits per network, or opens the connections
+      // page. That page has no request behind it, so its sign-ins are capped across all browsers instead: the table
+      // can't be filled, and at worst the cap delays a sign-in to the connections page for a few minutes.
+      if (!(await hasPendingRequest(request, env))) {
+        const forConnections = safeNext(url.searchParams.get('next')) === CONNECTIONS_PATH;
+        const open = await one<{ n: number }>(
+          env,
+          'SELECT COUNT(*) AS n FROM oidc_logins WHERE expires_at > ?',
+          sqlTime(Date.now()),
         );
+        if (!forConnections || (open?.n ?? 0) >= MAX_OPEN_LOGINS)
+          return failPage(
+            'Start connecting from your assistant: this page is part of that, and can’t be opened on its own.',
+          );
+      }
       const state = randomId(24);
       const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
       const nonce = randomId(16);

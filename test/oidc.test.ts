@@ -492,3 +492,18 @@ describe('OpenID Connect allowlist and edge cases', () => {
     assert.equal(safeNext('/oauth/continue?req=abc'), '/oauth/continue?req=abc');
   });
 });
+
+describe('OpenID Connect sign-in for the connections page', () => {
+  it('may start without a connection request, for that page only, up to a cap', async () => {
+    const k = setup(VARS);
+    const forPage = await k.call(`/oidc/login?next=${encodeURIComponent('/oauth/continue/connections')}`);
+    assert.equal(forPage.status, 302, 'the connections page');
+    assert.equal((await k.call('/oidc/login?next=/')).status, 400, 'anything else still needs a request');
+    const insert = k.db.sqlite.prepare(
+      "INSERT INTO oidc_logins (state_hash, code_verifier, nonce, next, expires_at) VALUES (?, 'v', 'n', '/', '2999-01-01 00:00:00')",
+    );
+    for (let i = 0; i < 1000; i++) insert.run(`h${i}`);
+    const capped = await k.call(`/oidc/login?next=${encodeURIComponent('/oauth/continue/connections')}`);
+    assert.equal(capped.status, 400, 'over the cap of open sign-ins');
+  });
+});

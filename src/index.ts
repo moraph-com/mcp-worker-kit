@@ -129,6 +129,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   if (p === '/oauth/register') return oauth.register(request, env);
   if (p === '/oauth/authorize') return oauth.authorize(request, env, url);
   if (p === '/oauth/continue') return oauth.continueAuth(request, env, url, idp);
+  if (p === oauth.CONNECTIONS_PATH) return oauth.connectionsPage(request, env, url, idp);
   if (p === '/oauth/token') return oauth.token(request, env, idp);
   if (p === '/oauth/revoke') return oauth.revoke(request, env);
   const own = idp.routes && (await idp.routes(request, env, url));

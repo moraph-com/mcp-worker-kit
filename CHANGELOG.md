@@ -7,6 +7,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A connections page at `/oauth/continue/connections`: a signed-in person sees the assistants connected to their
+  account (name, access, when connected and last used) and disconnects any of them. Only their own connections are
+  shown or can be ended, the form works only from the page, and disconnecting ends the tokens at once. The consent
+  screen links to it. Under OpenID Connect, signing in for this page needs no connection request, so its open sign-ins
+  are capped at 1,000.
+
+### Added
+
 - `npm run test:workerd` also runs the daily clean-up (the cron handler) in Cloudflare's runtime, after the other checks
   have written grants, notes and audit rows, so a clean-up statement real D1 refuses fails before a release.
 
