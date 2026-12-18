@@ -152,6 +152,7 @@ npm run typecheck
 npm run lint           # ESLint with type-aware typescript-eslint rules
 npm run format         # Prettier, rewrites files (format:check only checks)
 npm run check          # typecheck, lint, format check and tests: what CI runs, less the bundle step
+npm run test:workerd   # the smoke check against the Worker in Cloudflare's runtime, with every migration applied
 ```
 
 The tests drive the real `fetch` handler through the full flows: registration rules, the PKCE flow, the wrong
@@ -160,6 +161,10 @@ grant lifetimes, token audience, revocation, open-redirect and consent protectio
 refusals, argument checking (including prototype-named keys), JSON-RPC edge cases, protocol versions, the audit trail,
 Access JWT verification (tampered, expired, wrong-audience, `alg: none` and HS256-confusion tokens) and the dev sign-in's
 localhost lock.
+
+`npm run test:workerd` covers what the in-memory tests can't: it applies every migration to a fresh local D1, starts
+the Worker with `wrangler dev` (Cloudflare's own runtime) and runs `npm run smoke` against it. It takes about a minute,
+so it isn't part of `npm test`. Run it before a release and after changing migrations or dependencies.
 
 ## Deployment
 
