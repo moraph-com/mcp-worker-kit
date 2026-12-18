@@ -74,7 +74,12 @@ export const resetOidcCache = (): void => {
   keysTried = 0;
 };
 
-const issuerOf = (env: Env) => String(env.OIDC_ISSUER || '').replace(/\/+$/, '');
+const trimSlashes = (s: string): string => {
+  let end = s.length;
+  while (end > 0 && s[end - 1] === '/') end--;
+  return s.slice(0, end);
+};
+const issuerOf = (env: Env) => trimSlashes(String(env.OIDC_ISSUER || ''));
 /** Whether OpenID Connect sign-in is configured. */
 export const oidcConfigured = (env: Env): boolean => !!issuerOf(env) && !!env.OIDC_CLIENT_ID;
 
