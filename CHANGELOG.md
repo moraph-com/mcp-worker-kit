@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- A Deny on the consent page that arrives after an Allow in another tab has already answered the request now shows
+  "already answered" instead of also sending `access_denied` to the assistant, which had already been given a code.
+  The approval also checks again, inside its transaction, that the request hasn't expired.
+
 ## [0.4.0] - 2026-12-18
 
 A post-deploy smoke check, filters on the audit log, and steadier behaviour when the database or the server fails. No
