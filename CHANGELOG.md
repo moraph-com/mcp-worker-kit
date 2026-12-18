@@ -7,6 +7,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `npm run smoke` now checks that the database answers (one read-only sign-in lookup), so a missing D1 binding, a wrong
+  `database_id` or unapplied migrations fail the check instead of passing all of it. It also gives up on a request after
+  15 seconds, reports redirects instead of following them, and runs when the checkout is reached through a symlink or a
+  path with spaces (it used to print nothing and exit 0 there).
 - A Deny on the consent page that arrives after an Allow in another tab has already answered the request now shows
   "already answered" instead of also sending `access_denied` to the assistant, which had already been given a code.
   The approval also checks again, inside its transaction, that the request hasn't expired.

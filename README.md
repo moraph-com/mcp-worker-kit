@@ -106,8 +106,10 @@ npm run smoke -- https://mcp-worker-kit.<your-subdomain>.workers.dev   # checks 
 ```
 
 Your server is now at `https://mcp-worker-kit.<your-subdomain>.workers.dev`, and `/public` works straight away.
-`npm run smoke` reads the home page, the OAuth metadata, `/public` and the sign-in challenge on `/mcp`, prints a ✓ or ✗
-for each with what was wrong, and exits 1 if any failed. It creates nothing, so it is safe to run against production. To let
+`npm run smoke` reads the home page, the OAuth metadata, `/public`, the sign-in challenge on `/mcp`, and one sign-in
+lookup that has to read the database, so a missing database or unapplied migrations show up. It prints a ✓ or ✗ for
+each with what was wrong and exits 1 if any failed. Each request has a 15-second limit and a redirect is reported, not
+followed. It creates nothing, so it is safe to run against production. To let
 people sign in, set up an identity provider ([below](#plugging-in-your-sign-in)).
 
 Tokens are bound to the host they were issued on. If you add a custom domain, connect assistants through that domain:
