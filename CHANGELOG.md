@@ -5,6 +5,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-18
+
+Fixes from independent reviews of 0.4.0. No new migration.
+
 ### Fixed
 
 - `npm run smoke` now checks that the database answers (one read-only sign-in lookup), so a missing D1 binding, a wrong
@@ -140,7 +144,8 @@ First public release.
 - Tooling: TypeScript type checks, ESLint (typescript-eslint, type-aware), Prettier, `node:test` suite against an
   in-memory D1, CI on Node 22 and 24 with SHA-pinned actions, Dependabot, issue and PR templates, Code of Conduct.
 
-[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.1.0...v0.2.0
