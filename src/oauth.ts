@@ -1194,6 +1194,8 @@ export async function daily(env: Env): Promise<void> {
     q(env, 'DELETE FROM oauth_codes WHERE expires_at < ?', sqlTime(Date.now() - 864e5)),
     q(env, 'DELETE FROM oauth_tokens WHERE expires_at < ?', now),
     q(env, 'DELETE FROM dev_sessions WHERE expires_at < ?', now),
+    q(env, 'DELETE FROM oidc_logins WHERE expires_at < ?', now),
+    q(env, 'DELETE FROM oidc_sessions WHERE expires_at < ?', now),
     q(env, 'DELETE FROM client_metadata_fetches WHERE created_at < ?', sqlTime(Date.now() - 864e5)),
     q(env, 'DELETE FROM tool_calls WHERE created_at < ?', auditCutoff),
     q(env, 'DELETE FROM oauth_grants WHERE created_at < ?', auditCutoff),

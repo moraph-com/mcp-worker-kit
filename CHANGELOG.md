@@ -5,6 +5,14 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- OpenID Connect sign-in (`src/oidc.ts`): set `OIDC_ISSUER`, `OIDC_CLIENT_ID` and the secret `OIDC_CLIENT_SECRET` to
+  sign people in through Okta, Auth0, Microsoft Entra ID, Google, Keycloak or any other OpenID Connect provider,
+  instead of writing an `IdentityProvider`. Authorization Code flow with PKCE, a browser-bound `state` and a `nonce`;
+  the ID token is checked for an RS256 signature from the provider's key set, issuer, audience and `azp`, expiry and
+  nonce. `ADMIN_EMAILS` applies only to verified emails. **Apply `migrations/0003_oidc.sql` before deploying.**
+
 ## [0.4.1] - 2026-12-18
 
 Fixes from independent reviews of 0.4.0. No new migration.
