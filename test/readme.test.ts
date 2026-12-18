@@ -32,8 +32,12 @@ function folderOf(code: string): string {
 }
 
 describe('README examples', () => {
-  it('include an example for tools, prompts, resources and sign-in', () => {
-    assert.deepEqual(blocks.map(folderOf).sort(), ['src', 'src/prompts', 'src/resources', 'src/tools']);
+  it('include an example for tools, prompts, resources, sign-in and the SDK client', () => {
+    assert.deepEqual([...new Set(blocks.map(folderOf))].sort(), ['src', 'src/prompts', 'src/resources', 'src/tools']);
+    assert.ok(
+      blocks.some((b) => b.includes('@modelcontextprotocol/sdk')),
+      'the SDK client example',
+    );
   });
 
   it('type-check against the current code', () => {

@@ -206,6 +206,25 @@ origin to `ALLOWED_ORIGINS`, e.g. `http://localhost:6274`.
 The assistant finds the sign-in endpoints by itself: a request to `/mcp` without a token gets a `401` whose
 `WWW-Authenticate` header points to the metadata.
 
+**From your own code**, use the official MCP TypeScript SDK (`@modelcontextprotocol/sdk`). The public endpoint needs
+no sign-in:
+
+```ts
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+
+const client = new Client({ name: 'my-agent', version: '1.0.0' });
+await client.connect(new StreamableHTTPClientTransport(new URL('https://mcp.example.com/public')));
+const { tools } = await client.listTools();
+const result = await client.callTool({ name: 'search_notes', arguments: { query: 'budget' } });
+```
+
+For `/mcp`, pass an `authProvider` (the SDK's `OAuthClientProvider`) to the transport. The SDK then discovers the
+sign-in server, registers itself, runs the authorization code flow with PKCE and keeps the tokens fresh;
+your code only opens the authorization page for the person and hands the code back with `transport.finishAuth(code)`.
+[`scripts/sdk-oauth-check.ts`](scripts/sdk-oauth-check.ts) is a complete working example, run by
+`npm run test:workerd`. Both connections are checked there against the Worker in Cloudflare's runtime.
+
 ### How it fits together
 
 ```mermaid
