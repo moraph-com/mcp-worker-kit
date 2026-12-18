@@ -5,6 +5,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-18
+
+Security fixes for OpenID Connect sign-in. If you use it, upgrade from 0.5.0. No new migration.
+
 ### Fixed
 
 - OpenID Connect sign-in, from a second independent review of 0.5.0:
@@ -173,7 +177,8 @@ First public release.
 - Tooling: TypeScript type checks, ESLint (typescript-eslint, type-aware), Prettier, `node:test` suite against an
   in-memory D1, CI on Node 22 and 24 with SHA-pinned actions, Dependabot, issue and PR templates, Code of Conduct.
 
-[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.3.0...v0.4.0
