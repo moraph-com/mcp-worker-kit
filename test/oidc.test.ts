@@ -15,7 +15,12 @@ import { ORIGIN, REDIRECT, pkce, registerClient, setup, type Kit } from './helpe
 const ISSUER = 'https://idp.example';
 const CLIENT = 'kit-client';
 const SECRET = 'kit-secret';
-const VARS = { OIDC_ISSUER: ISSUER, OIDC_CLIENT_ID: CLIENT, OIDC_CLIENT_SECRET: SECRET } as Partial<Env>;
+const VARS = {
+  OIDC_ISSUER: ISSUER,
+  OIDC_CLIENT_ID: CLIENT,
+  OIDC_CLIENT_SECRET: SECRET,
+  OIDC_ALLOWED_DOMAINS: 'example.com',
+} as Partial<Env>;
 const realFetch = globalThis.fetch;
 
 let keys: CryptoKeyPair;
@@ -24,6 +29,11 @@ let jwk: JsonWebKey;
 let override: Record<string, unknown> = {};
 let header: Record<string, unknown> = { alg: 'RS256', kid: 'k1' };
 let discoveryIssuer = ISSUER;
+let tokenEndpoint = `${ISSUER}/token`;
+/** Extra fields on the published key, such as alg. */
+let keyExtra: Record<string, unknown> = {};
+/** Spoil the signature of the next ID token. */
+let badSignature = false;
 /** What the token endpoint was sent. */
 let tokenRequest: { auth: string | null; form: URLSearchParams } | null = null;
 /** nonce and code_challenge from the last authorization redirect, as the provider would remember them. */
@@ -49,6 +59,9 @@ beforeEach(() => {
   override = {};
   header = { alg: 'RS256', kid: 'k1' };
   discoveryIssuer = ISSUER;
+  tokenEndpoint = `${ISSUER}/token`;
+  keyExtra = {};
+  badSignature = false;
   tokenRequest = null;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -56,10 +69,10 @@ beforeEach(() => {
       return Response.json({
         issuer: discoveryIssuer,
         authorization_endpoint: `${ISSUER}/authorize`,
-        token_endpoint: `${ISSUER}/token`,
+        token_endpoint: tokenEndpoint,
         jwks_uri: `${ISSUER}/keys`,
       });
-    if (url === `${ISSUER}/keys`) return Response.json({ keys: [{ ...jwk, kid: 'k1', use: 'sig' }] });
+    if (url === `${ISSUER}/keys`) return Response.json({ keys: [{ ...jwk, kid: 'k1', use: 'sig', ...keyExtra }] });
     if (url === `${ISSUER}/token`) {
       const form = new URLSearchParams(String(init?.body));
       tokenRequest = { auth: new Headers(init?.headers).get('authorization'), form };
@@ -81,7 +94,9 @@ beforeEach(() => {
         exp: t + 300,
         ...override,
       };
-      return Response.json({ id_token: await sign(claims), access_token: 'unused', token_type: 'Bearer' });
+      let idToken = await sign(claims);
+      if (badSignature) idToken = `${idToken.slice(0, -4)}AAAA`;
+      return Response.json({ id_token: idToken, access_token: 'unused', token_type: 'Bearer' });
     }
     throw new Error(`unexpected fetch ${url}`);
   }) as typeof fetch;
@@ -157,8 +172,10 @@ describe('OpenID Connect sign-in', () => {
     const consent = await k.call(next, { headers: { cookie: `${reqCookie}; ${session}` } });
     assert.equal(consent.status, 200);
     assert.match(await consent.text(), /Signed in as <strong>Grace Hopper<\/strong> \(grace@example\.com\)/);
-    const [u] = k.rows("SELECT id, email FROM users WHERE id = 'oidc:u-42'");
-    assert.deepEqual(u, { id: 'oidc:u-42', email: 'grace@example.com' });
+    // The id carries the issuer, since sub is unique only within one issuer.
+    const [u] = k.rows("SELECT id, email FROM users WHERE id LIKE 'oidc:%'");
+    assert.match(String(u.id), /^oidc:[0-9a-f]{8}:u-42$/);
+    assert.equal(u.email, 'grace@example.com');
     assert.equal(k.rows('SELECT * FROM oidc_logins').length, 0, 'the login is used up');
     assert.equal(k.rows('SELECT token_hash FROM oidc_sessions')[0].token_hash === session.split('=')[1], false);
   });
@@ -180,6 +197,11 @@ describe('OpenID Connect sign-in', () => {
     ['another issuer', { iss: 'https://evil.example' }],
     ['an expired token', { exp: Math.floor(Date.now() / 1000) - 3600 }],
     ['no subject', { sub: '' }],
+    ['a future nbf', { nbf: Math.floor(Date.now() / 1000) + 3600 }],
+    ['no iat', { iat: undefined }],
+    ['a future iat', { iat: Math.floor(Date.now() / 1000) + 3600 }],
+    ['an azp naming another client', { azp: 'other' }],
+    ['a crit header', {}, { alg: 'RS256', kid: 'k1', crit: ['exp'] }],
     ['alg none', {}, { alg: 'none', kid: 'k1' }],
     ['HS256', {}, { alg: 'HS256', kid: 'k1' }],
     ['an unknown key', {}, { alg: 'RS256', kid: 'k9' }],
@@ -195,12 +217,86 @@ describe('OpenID Connect sign-in', () => {
       assert.equal(k.rows('SELECT * FROM oidc_sessions').length, 0);
     });
 
+  it('refuses a token whose signature does not verify', async () => {
+    const k = setup(VARS);
+    const { at, stateCookie } = await startSignIn(k);
+    badSignature = true;
+    assert.equal((await callback(k, at.searchParams.get('state')!, stateCookie)).status, 401);
+  });
+
+  it('refuses a token signed by a key published for another algorithm', async () => {
+    const k = setup(VARS);
+    const { at, stateCookie } = await startSignIn(k);
+    keyExtra = { alg: 'PS256' };
+    assert.equal((await callback(k, at.searchParams.get('state')!, stateCookie)).status, 401);
+  });
+
+  it('lets nobody sign in until an allowlist is set', async () => {
+    const k = setup({ OIDC_ISSUER: ISSUER, OIDC_CLIENT_ID: CLIENT });
+    const res = await k.call('/oidc/login?next=/');
+    assert.equal(res.status, 403);
+    assert.match(await res.text(), /OIDC_ALLOWED_DOMAINS/);
+  });
+
+  for (const [what, vars, claims, ok] of [
+    ['a verified email at an allowed domain', { OIDC_ALLOWED_DOMAINS: 'example.com' }, {}, true],
+    ['an allowed address', { OIDC_ALLOWED_DOMAINS: '', OIDC_ALLOWED_EMAILS: 'grace@example.com' }, {}, true],
+    ['another domain', { OIDC_ALLOWED_DOMAINS: 'other.example' }, {}, false],
+    ['an unverified email', { OIDC_ALLOWED_DOMAINS: 'example.com' }, { email_verified: false }, false],
+    ['a look-alike domain', { OIDC_ALLOWED_DOMAINS: 'example.com' }, { email: 'g@evil-example.com' }, false],
+    ['anyone, by explicit choice', { OIDC_ALLOWED_DOMAINS: '', OIDC_ALLOW_ANY_USER: '1' }, { email: undefined }, true],
+  ] as [string, Partial<Env>, Record<string, unknown>, boolean][])
+    it(`${ok ? 'admits' : 'refuses'} ${what}`, async () => {
+      const k = setup({ ...VARS, ...vars });
+      const { at, stateCookie } = await startSignIn(k);
+      override = claims;
+      const back = await callback(k, at.searchParams.get('state')!, stateCookie);
+      assert.equal(back.status, ok ? 302 : 403, what);
+      assert.equal(k.rows('SELECT * FROM oidc_sessions').length, ok ? 1 : 0);
+    });
+
+  it('says "try again" when the provider lists an endpoint that is not https', async () => {
+    const k = setup(VARS);
+    tokenEndpoint = 'http://idp.example/token';
+    assert.equal((await k.call('/oidc/login?next=/')).status, 503);
+  });
+
+  it('refuses an expired sign-in, and a disabled person', async () => {
+    const k = setup(VARS);
+    const first = await startSignIn(k);
+    k.db.sqlite.prepare("UPDATE oidc_logins SET expires_at = '2000-01-01 00:00:00'").run();
+    assert.equal((await callback(k, first.at.searchParams.get('state')!, first.stateCookie)).status, 400);
+    const { at, stateCookie } = await startSignIn(k);
+    const session = cookieOf(await callback(k, at.searchParams.get('state')!, stateCookie), '__Host-kit_oidc')!;
+    const who = () =>
+      providerFor(k.env).currentUser(
+        new Request(`${ORIGIN}/`, { headers: { cookie: session } }),
+        k.env,
+        new URL(ORIGIN),
+      );
+    assert.ok(await who());
+    k.db.sqlite.prepare("UPDATE users SET disabled_at = datetime('now')").run();
+    assert.equal(await who(), null);
+  });
+
+  it('offers "Not you?" on the consent screen, and signs out for real', async () => {
+    const k = setup(VARS);
+    const { reqCookie, next, at, stateCookie } = await startSignIn(k);
+    const session = cookieOf(await callback(k, at.searchParams.get('state')!, stateCookie), '__Host-kit_oidc')!;
+    const consent = await (await k.call(next, { headers: { cookie: `${reqCookie}; ${session}` } })).text();
+    assert.match(consent, /<a href="\/oidc\/logout\?next=[^"]+">Not you\?<\/a>/);
+    const out = await k.call(`/oidc/logout?next=${encodeURIComponent(next)}`, { headers: { cookie: session } });
+    assert.equal(out.status, 302);
+    assert.equal(out.headers.get('location'), next);
+    assert.equal(k.rows('SELECT * FROM oidc_sessions').length, 0, 'the session is gone on the server too');
+  });
+
   it('gives admin only for a verified email in ADMIN_EMAILS', async () => {
     for (const [verified, roles] of [
       [true, ['admin']],
       [false, []],
     ] as const) {
-      const k = setup({ ...VARS, ADMIN_EMAILS: 'grace@example.com' });
+      const k = setup({ ...VARS, OIDC_ALLOW_ANY_USER: '1', ADMIN_EMAILS: 'grace@example.com' });
       const { at, stateCookie } = await startSignIn(k);
       override = { email_verified: verified };
       const back = await callback(k, at.searchParams.get('state')!, stateCookie);

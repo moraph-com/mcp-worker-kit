@@ -25,7 +25,15 @@ import { SERVER } from './config.ts';
 import { CORS, esc, json, network, page } from './util.ts';
 
 /** Routes that take no credentials, so the optional rate limiter applies to them. */
-const ANONYMOUS = new Set(['/public', '/oauth/register', '/oauth/authorize', '/oauth/token', '/oauth/revoke']);
+const ANONYMOUS = new Set([
+  '/public',
+  '/oauth/register',
+  '/oauth/authorize',
+  '/oauth/token',
+  '/oauth/revoke',
+  '/oidc/login',
+  '/oidc/callback',
+]);
 
 /**
  * Asks the optional Workers Rate Limiting binding whether `key` may make another request. Without the binding, this

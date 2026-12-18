@@ -136,6 +136,8 @@ says. Never set it anywhere else.
 | `ADMIN_EMAILS`                         | `vars`                           | Comma-separated emails with the `admin` role under Access or OpenID Connect   |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`        | `vars`                           | Turn on OpenID Connect sign-in ([below](#plugging-in-your-sign-in))           |
 | `OIDC_CLIENT_SECRET`                   | `wrangler secret put`            | The OpenID Connect client secret, for a confidential client                   |
+| `OIDC_ALLOWED_DOMAINS`, `_EMAILS`      | `vars`                           | Who may sign in through OpenID Connect (verified emails); one is required     |
+| `OIDC_ALLOW_ANY_USER`                  | `vars`                           | `1`: anyone the provider signs in, only for a provider that limits sign-in    |
 | `ALLOWED_ORIGINS`                      | `vars`                           | Browser origins allowed to call `/mcp` and `/public` besides this one, or `*` |
 | `IP_SALT`                              | `wrangler secret put`            | Salt for the per-network keys stored with registrations and sign-in attempts  |
 | `RATE_LIMITER`                         | `ratelimits` in `wrangler.jsonc` | Optional rate limit: anonymous endpoints per network, `/mcp` per connection   |
@@ -294,14 +296,22 @@ cut someone off sooner, set `users.disabled_at`.
 **OpenID Connect.** Register a web application at your provider with the redirect URI
 `https://<your-host>/oidc/callback`. Set `OIDC_ISSUER` to its issuer URL (for example `https://yourcompany.okta.com`
 or `https://login.microsoftonline.com/<tenant>/v2.0`) and `OIDC_CLIENT_ID` to the client id, put the client secret in
-with `npx wrangler secret put OIDC_CLIENT_SECRET`, and apply the migrations (`0003` adds the sign-in tables). Sign-in
-uses the Authorization Code flow with PKCE, a `state` bound to the browser by a cookie and a `nonce`. The ID token
-must be RS256-signed by a key from the provider's published key set, from the configured issuer, for this client, in
-date and carrying the nonce, or the sign-in is refused. The provider's discovery document must name the same issuer.
-`ADMIN_EMAILS` gives the `admin` role, but only for an email the provider marks as verified (`email_verified`).
-`OIDC_SCOPES` changes the scopes asked for (default `openid email profile`). As with Access, the provider is only
-asked at sign-in, so `GRANT_MAX_DAYS` bounds how long a connection outlives a removal there; `users.disabled_at` cuts
-someone off at once.
+with `npx wrangler secret put OIDC_CLIENT_SECRET`, and apply the migrations (`0003` adds the sign-in tables).
+
+Then say **who may sign in**, because a provider will often sign in people who shouldn't use your server (anyone with a
+Google account, or anyone your tenant lets sign up). `OIDC_ALLOWED_DOMAINS` (for example `example.com`) admits verified
+emails at those domains, and `OIDC_ALLOWED_EMAILS` admits listed addresses. If your provider already limits who can
+sign in, such as a single-tenant Entra ID or Okta directory, set `OIDC_ALLOW_ANY_USER=1` instead. Never use that with
+Google or a provider open to sign-ups. Until one of these is set, nobody can sign in, and the sign-in page says so.
+
+Sign-in uses the Authorization Code flow with PKCE, a `state` bound to the browser by a cookie and a `nonce`. The ID
+token must be RS256-signed by a key from the provider's published key set, from the configured issuer, for this
+client, in date and carrying the nonce, or the sign-in is refused. The provider's discovery document must name the
+same issuer. `ADMIN_EMAILS` gives the `admin` role, but only for an email the provider marks as verified
+(`email_verified`; Entra ID doesn't send it, so there use `users.roles` instead). The consent screen offers "Not you?"
+to sign out. `OIDC_SCOPES` changes the scopes asked for (default `openid email profile`). As with Access, the provider
+is only asked at sign-in, so `GRANT_MAX_DAYS` bounds how long a connection outlives a removal there; `users.disabled_at`
+cuts someone off at once.
 
 To use something else, such as your app's session cookie, implement the interface and return it from
 `providerFor()`:

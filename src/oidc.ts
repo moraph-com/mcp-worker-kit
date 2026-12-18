@@ -18,6 +18,12 @@
  * cached per isolate. The discovery document's `issuer` must equal `OIDC_ISSUER` exactly (OpenID Connect Discovery
  * §4.3), and every endpoint must be https.
  *
+ * **Who may sign in.** A provider will often issue tokens to people who shouldn't use this server: anyone with a
+ * Google account, or anyone a tenant lets sign up. So a sign-in is refused unless `OIDC_ALLOWED_DOMAINS` or
+ * `OIDC_ALLOWED_EMAILS` admits the person's verified email ({@link allowed}), or the operator sets
+ * `OIDC_ALLOW_ANY_USER=1` because their provider already limits who can sign in (a single-tenant Entra ID or Okta
+ * directory). With none of them set, nobody can sign in, and the page says what to set.
+ *
  * The session only serves the consent screen. Connections are governed as with Cloudflare Access: `users.disabled_at`
  * stops someone at once, roles follow `ADMIN_EMAILS` as it is now, and `GRANT_MAX_DAYS` bounds how long a removal at
  * the provider goes unnoticed, because the provider can't be asked about a person on every tool call.
@@ -27,6 +33,7 @@ import { IdentityUnavailableError, type IdentityProvider } from './identity.ts';
 import {
   b64url,
   b64urlDecode,
+  clean,
   esc,
   one,
   page,
@@ -64,12 +71,14 @@ interface Discovery {
 type Jwk = JsonWebKey & { kid?: string };
 
 let discovery: { issuer: string; at: number; doc: Discovery } | null = null;
+let discoveryTried = 0;
 let keys: { uri: string; at: number; keys: Jwk[] } | null = null;
 let keysTried = 0;
 
 /** For tests: forget cached discovery and keys. */
 export const resetOidcCache = (): void => {
   discovery = null;
+  discoveryTried = 0;
   keys = null;
   keysTried = 0;
 };
@@ -112,6 +121,12 @@ async function getJson(url: string, init: RequestInit = {}): Promise<Record<stri
 async function discover(env: Env): Promise<Discovery> {
   const issuer = issuerOf(env);
   if (discovery?.issuer === issuer && Date.now() - discovery.at < CACHE_SECONDS * 1000) return discovery.doc;
+  // During a provider outage, ask again at most every REFETCH_SECONDS, so anonymous requests can't each cause a fetch.
+  if (Date.now() - discoveryTried < REFETCH_SECONDS * 1000) {
+    if (discovery?.issuer === issuer) return discovery.doc;
+    throw new IdentityUnavailableError('OIDC discovery: failed a moment ago');
+  }
+  discoveryTried = Date.now();
   try {
     const d = await getJson(`${issuer}/.well-known/openid-configuration`);
     if (d.issuer !== issuer && d.issuer !== `${issuer}/`)
@@ -175,9 +190,12 @@ export async function verifyIdToken(
   if (parts.length !== 3) return null;
   try {
     const header = decodeJson(parts[0]);
-    if (!isRecord(header) || header.alg !== 'RS256') return null;
+    // crit names extensions the verifier must understand; this one understands none (RFC 7515 §4.1.11).
+    if (!isRecord(header) || header.alg !== 'RS256' || header.crit !== undefined) return null;
     const jwk = await signingKey(doc.jwks_uri, typeof header.kid === 'string' ? header.kid : undefined);
-    if (!jwk) return null;
+    // The key must be meant for RS256 (if it says) and at least 2048 bits (a 342-character base64url modulus).
+    if (!jwk || (jwk.alg !== undefined && jwk.alg !== 'RS256') || typeof jwk.n !== 'string' || jwk.n.length < 342)
+      return null;
     const key = await crypto.subtle.importKey(
       'jwk',
       { kty: 'RSA', n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
@@ -202,7 +220,7 @@ export async function verifyIdToken(
     if (c.azp !== undefined && c.azp !== env.OIDC_CLIENT_ID) return null;
     if (typeof c.exp !== 'number' || c.exp < t - SKEW_SECONDS) return null;
     if (typeof c.nbf === 'number' && c.nbf > t + SKEW_SECONDS) return null;
-    if (typeof c.iat === 'number' && c.iat > t + SKEW_SECONDS) return null;
+    if (typeof c.iat !== 'number' || c.iat > t + SKEW_SECONDS) return null;
     if (c.nonce !== nonce) return null;
     if (typeof c.sub !== 'string' || !c.sub) return null;
     return c;
@@ -221,6 +239,31 @@ const rolesFor = (email: string | null, env: Env): string[] => {
     .filter(Boolean);
   return email && admins.includes(email) ? ['admin'] : [];
 };
+
+const list = (v: string | undefined) =>
+  String(v || '')
+    .toLowerCase()
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/**
+ * Whether this person may sign in: a verified email in `OIDC_ALLOWED_EMAILS` or at a domain in `OIDC_ALLOWED_DOMAINS`,
+ * or anyone the provider vouches for when `OIDC_ALLOW_ANY_USER=1`. With none configured, nobody.
+ */
+export function allowed(email: string | null, env: Env): boolean {
+  if (env.OIDC_ALLOW_ANY_USER === '1') return true;
+  if (!email) return false;
+  const domain = email.slice(email.lastIndexOf('@') + 1);
+  return list(env.OIDC_ALLOWED_EMAILS).includes(email) || list(env.OIDC_ALLOWED_DOMAINS).includes(domain);
+}
+const allowListSet = (env: Env) =>
+  env.OIDC_ALLOW_ANY_USER === '1' ||
+  list(env.OIDC_ALLOWED_EMAILS).length > 0 ||
+  list(env.OIDC_ALLOWED_DOMAINS).length > 0;
+
+/** A provider-scoped user id: `sub` is unique only within one issuer (OpenID Connect Core §2), so the issuer is in it. */
+const userId = async (issuer: string, sub: string) => `oidc:${(await sha256(issuer)).slice(0, 8)}:${sub}`;
 
 const callbackUrl = (url: URL) => `${url.origin}/oidc/callback`;
 const failPage = (msg: string, status = 400) =>
@@ -247,6 +290,7 @@ export const oidcProvider: IdentityProvider = {
     return row ? { id: row.id, name: row.name, email: row.email, roles: rolesFor(row.email, env) } : null;
   },
   loginUrl: (next) => `/oidc/login?next=${encodeURIComponent(next)}`,
+  logoutUrl: (next) => `/oidc/logout?next=${encodeURIComponent(next)}`,
   // As under Access: the users table decides (disabled_at), and roles follow ADMIN_EMAILS as it is now.
   async lookupUser(id, env) {
     const u = await one<{ id: string; name: string; email: string | null }>(
@@ -257,8 +301,27 @@ export const oidcProvider: IdentityProvider = {
     return u ? { id: u.id, name: u.name, email: u.email, roles: rolesFor(u.email, env) } : null;
   },
   async routes(request, env, url) {
-    if (url.pathname !== '/oidc/login' && url.pathname !== '/oidc/callback') return null;
+    if (!['/oidc/login', '/oidc/callback', '/oidc/logout'].includes(url.pathname)) return null;
     if (!oidcConfigured(env)) return new Response('Not found', { status: 404 });
+    if (url.pathname === '/oidc/logout') {
+      // End the session on the server too, so the cookie's token stops working wherever it went. A GET is fine here:
+      // a forged sign-out only signs someone out.
+      const token = parseCookies(request)[SESSION_COOKIE];
+      if (token) await q(env, 'DELETE FROM oidc_sessions WHERE token_hash = ?', await sha256(token)).run();
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: safeNext(url.searchParams.get('next')),
+          'cache-control': 'no-store',
+          'set-cookie': `${SESSION_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`,
+        },
+      });
+    }
+    if (!allowListSet(env))
+      return failPage(
+        'Sign-in isn’t open to anyone yet: the server’s administrator needs to set OIDC_ALLOWED_DOMAINS or OIDC_ALLOWED_EMAILS (or OIDC_ALLOW_ANY_USER=1 if the sign-in provider already limits who can sign in).',
+        403,
+      );
     if (request.method !== 'GET') return new Response('Method not allowed', { status: 405, headers: { allow: 'GET' } });
     let doc: Discovery;
     try {
@@ -370,11 +433,12 @@ export const oidcProvider: IdentityProvider = {
     // An email the provider hasn't verified is never trusted for ADMIN_EMAILS.
     const email =
       typeof claims.email === 'string' && claims.email_verified === true ? claims.email.toLowerCase() : null;
-    const name =
-      (typeof claims.name === 'string' && claims.name.trim().slice(0, 100)) ||
-      email ||
-      String(claims.sub).slice(0, 100);
-    const id = `oidc:${String(claims.sub)}`;
+    if (!allowed(email, env)) {
+      console.error(JSON.stringify({ msg: 'OIDC sign-in not on the allowlist', verified_email: !!email }));
+      return failPage('Your account isn’t allowed to connect assistants to this server.', 403);
+    }
+    const name = clean(claims.name, 100) || email || String(claims.sub).slice(0, 100);
+    const id = await userId(doc.issuer, String(claims.sub));
     const token = randomId(32);
     await env.DB.batch([
       q(
