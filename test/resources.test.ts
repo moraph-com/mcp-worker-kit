@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { RESOURCE_TEMPLATES, RESOURCES } from '../src/resources/index.ts';
 import { matchTemplate, templateProblem } from '../src/resources/types.ts';
+import { ToolError } from '../src/tools/types.ts';
 import { connect, mcp, setup, type Kit } from './helpers.ts';
 
 const note = (k: Kit, id: string, owner: string | null, title: string) =>
@@ -138,6 +139,57 @@ describe('resources', () => {
     for (const bad of [undefined, '', 42, 'x'.repeat(2001)]) {
       const r = await read(k, bad);
       assert.equal(r.body.error.code, -32602);
+    }
+  });
+});
+
+describe('resource audit trail', () => {
+  it('records a read that fails, a read that finds nothing, and nothing for a URI that fits no resource', async () => {
+    const k = setup();
+    const failing = [
+      {
+        name: 'test_says_no',
+        uri: 'kit://test/no',
+        title: 'No',
+        description: 'Refuses.',
+        mimeType: 'text/plain',
+        access: 'public' as const,
+        read: async (): Promise<never> => {
+          throw new ToolError('Not today.');
+        },
+      },
+      {
+        name: 'test_breaks',
+        uri: 'kit://test/broken',
+        title: 'Broken',
+        description: 'Fails inside.',
+        mimeType: 'text/plain',
+        access: 'public' as const,
+        read: async (): Promise<never> => {
+          throw new Error('SQLITE_ERROR: secret table name');
+        },
+      },
+    ];
+    RESOURCES.push(...failing);
+    try {
+      const no = await read(k, 'kit://test/no');
+      assert.deepEqual([no.body.error.code, no.body.error.message], [-32602, 'Not today.']);
+      const broken = await read(k, 'kit://test/broken');
+      assert.equal(broken.body.error.code, -32603);
+      assert.doesNotMatch(JSON.stringify(broken.body), /SQLITE|secret/);
+      notFound(await read(k, 'note://no_such_note'), 'note://no_such_note');
+      notFound(await read(k, 'nothing://fits'), 'nothing://fits');
+      assert.deepEqual(k.rows('SELECT tool, ok, error FROM tool_calls ORDER BY id'), [
+        { tool: 'resource:test_says_no', ok: 0, error: 'Not today.' },
+        {
+          tool: 'resource:test_breaks',
+          ok: 0,
+          error: 'Something went wrong reading this resource. Try again shortly.',
+        },
+        { tool: 'resource:note', ok: 0, error: 'Not found.' },
+      ]);
+    } finally {
+      for (const r of failing) RESOURCES.splice(RESOURCES.indexOf(r), 1);
     }
   });
 });
