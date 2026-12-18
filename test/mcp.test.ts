@@ -54,6 +54,34 @@ describe('JSON-RPC over Streamable HTTP', () => {
     );
   });
 
+  it('answers prompts, resources and completions inside a batch, each on its own', async () => {
+    const k = setup();
+    const res = await k.call('/public', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'mcp-protocol-version': '2025-03-26' },
+      body: JSON.stringify([
+        { jsonrpc: '2.0', id: 'p', method: 'prompts/get', params: { name: 'find_notes', arguments: { topic: 'x' } } },
+        { jsonrpc: '2.0', id: 'r', method: 'resources/read', params: { uri: 'kit://server/about' } },
+        { jsonrpc: '2.0', id: 'missing', method: 'resources/read', params: { uri: 'note://nope' } },
+        { jsonrpc: '2.0', id: 'hidden', method: 'prompts/get', params: { name: 'review_my_notes' } },
+        {
+          jsonrpc: '2.0',
+          id: 'c',
+          method: 'completion/complete',
+          params: { ref: { type: 'ref/resource', uri: 'note://{id}' }, argument: { name: 'id', value: '' } },
+        },
+      ]),
+    });
+    assert.equal(res.status, 200);
+    const out = Object.fromEntries(((await res.json()) as any[]).map((m) => [m.id, m]));
+    assert.match(out.p.result.messages[0].content.text, /search_notes/);
+    assert.equal(out.r.result.contents[0].uri, 'kit://server/about');
+    // One message's error doesn't spoil the others.
+    assert.equal(out.missing.error.code, -32002);
+    assert.equal(out.hidden.error.message, 'Unknown prompt: review_my_notes');
+    assert.ok(Array.isArray(out.c.result.completion.values));
+  });
+
   it('refuses batches over 20 messages', async () => {
     const k = setup();
     const batch = Array.from({ length: 21 }, (_, i) => ({ jsonrpc: '2.0', id: i, method: 'ping' }));
