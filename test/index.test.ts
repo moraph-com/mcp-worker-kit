@@ -26,6 +26,11 @@ describe('basic routes', () => {
     assert.ok(html.includes('http://localhost:8787/mcp'));
   });
 
+  it('GET / links to the connections page', async () => {
+    const html = await (await setup().call('/')).text();
+    assert.ok(html.includes('<a href="/oauth/continue/connections">your connections page</a>'));
+  });
+
   it('GET / lists every resource and template by address, escaped', async () => {
     const html = await (await setup().call('/')).text();
     assert.match(html, /<h2>Resources<\/h2>/);
