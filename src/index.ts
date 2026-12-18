@@ -186,7 +186,7 @@ function infoPage(url: URL): Promise<Response> {
 <h2>Tools</h2><table><thead><tr><th>Tool</th><th>Who</th><th>What</th></tr></thead><tbody>${rows}</tbody></table>
 ${resources ? `<h2>Resources</h2><p>Information your assistant can read by its address.</p><table><thead><tr><th>Address</th><th>Who</th><th>What</th></tr></thead><tbody>${resources}</tbody></table>\n` : ''}${prompts ? `<h2>Prompts</h2><p>Ready-made requests you can pick in your assistant.</p><table><thead><tr><th>Prompt</th><th>Who</th><th>What</th></tr></thead><tbody>${prompts}</tbody></table>\n` : ''}<h2>Safety</h2><ul><li>Sign-in uses your existing account. Nothing here asks for a password.</li>
 <li>Assistants read, and, only if you allow it, take everyday actions. Approvals, access changes and payments stay on the service’s own site.</li>
-<li>Every tool call is recorded (never its contents). End a connection at any time from your assistant.</li></ul>`,
+<li>Every tool call is recorded (never its contents). End a connection at any time from your assistant, or on <a href="${oauth.CONNECTIONS_PATH}">your connections page</a>.</li></ul>`,
   ).then((r) => {
     // The page is the same for everyone, so unlike the other HTML pages it may be cached.
     r.headers.set('cache-control', 'public, max-age=600');
