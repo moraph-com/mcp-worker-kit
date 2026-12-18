@@ -10,6 +10,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - `npm run test:workerd` also connects the official MCP TypeScript SDK client and uses every feature on `/public`
   (tools, prompts, resources, templates, completions), so a change a real MCP client can't work with fails before a
   release. The SDK is a development dependency only; the kit still has no runtime dependencies.
+- `npm run test:workerd` also signs the SDK client in to `/mcp` through the kit's OAuth server, the way an assistant
+  does (discovery, dynamic registration, PKCE, consent, token exchange), then calls a write tool and a signed-in
+  prompt.
 
 ## [0.5.3] - 2026-12-18
 

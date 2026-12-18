@@ -66,7 +66,7 @@ src/tools/           Tool type, argument checking, example tools and the tool li
 src/prompts/         Prompt type, example prompts and the prompt list
 src/resources/       Resource and template types, example resources and the resource lists
 migrations/          D1 schema (0001_init.sql, then 0002_...), with what each column is for
-scripts/             smoke.ts (`npm run smoke`, the post-deploy check), sdk-check.ts and test-workerd.ts (`npm run test:workerd`)
+scripts/             smoke.ts (`npm run smoke`), and sdk-check.ts, sdk-oauth-check.ts and test-workerd.ts (`npm run test:workerd`)
 test/                node:test suites for OAuth, MCP, identity and validation, plus the in-memory D1 stand-in
 .github/             CI workflow, Dependabot config, issue forms and PR template
 wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate limiter
@@ -165,7 +165,10 @@ localhost lock.
 `npm run test:workerd` covers what the in-memory tests can't: it applies every migration to a fresh local D1, starts
 the Worker with `wrangler dev` (Cloudflare's own runtime), runs `npm run smoke` against it, and then connects the
 official MCP TypeScript SDK client (`@modelcontextprotocol/sdk`, a development dependency) to use every feature on
-`/public` as a real assistant would: tools, prompts, resources, templates and completions. It takes about a minute,
+`/public` as a real assistant would: tools, prompts, resources, templates and completions. Last, the SDK connects to
+`/mcp` the whole way an assistant signs in: discovery, dynamic client registration, PKCE, the consent screen (played
+through the development sign-in, which this local server turns on) and the token exchange, then calls a write tool and
+a signed-in prompt. It takes about a minute,
 so it isn't part of `npm test`. Run it before a release and after changing migrations or dependencies.
 
 ## Deployment

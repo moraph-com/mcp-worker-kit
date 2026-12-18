@@ -9,6 +9,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import type { Check } from './smoke.ts';
 
+/** An error's message, or its name and cause when the message is empty (some SDK errors have none). */
+const describe = (e: unknown): string => {
+  if (!(e instanceof Error)) return String(e);
+  const cause = e.cause instanceof Error ? e.cause.message : typeof e.cause === 'string' ? e.cause : '';
+  return e.message || [e.name, cause].filter(Boolean).join(': ') || 'failed with no message';
+};
+
 export async function sdkCheck(base: string): Promise<Check[]> {
   const client = new Client({ name: 'mcp-worker-kit-sdk-check', version: '1.0.0' });
   const checks: Check[] = [];
@@ -16,7 +23,7 @@ export async function sdkCheck(base: string): Promise<Check[]> {
     try {
       checks.push({ name: `SDK: ${name}`, ok: true, detail: await run() });
     } catch (e) {
-      checks.push({ name: `SDK: ${name}`, ok: false, detail: e instanceof Error ? e.message : String(e) });
+      checks.push({ name: `SDK: ${name}`, ok: false, detail: describe(e) });
     }
   };
   const need = (cond: unknown, what: string) => {
