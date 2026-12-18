@@ -229,6 +229,8 @@ describe('matchTemplate', () => {
   it('match a long URI that does not fit quickly', () => {
     const started = Date.now();
     assert.equal(matchTemplate('docs://{team}/{doc}.md', `docs://${'-'.repeat(2000)}/x`), null);
-    assert.ok(Date.now() - started < 100);
+    // Milliseconds here; a template that backtracks takes seconds on far shorter input (about 10 s at 400 characters
+    // for {a}-{b}-{c}). A one-second limit catches that without failing on a slow or loaded machine.
+    assert.ok(Date.now() - started < 1000);
   });
 });
