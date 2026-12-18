@@ -175,7 +175,7 @@ so it isn't part of `npm test`. Run it before a release and after changing migra
 
 This repository is a template: each adopter deploys it to their own Cloudflare account with `npm run deploy` (`wrangler deploy`), after `npm run db:migrate` applies the D1 migrations remotely. The secrets are `IP_SALT` (`npx wrangler secret put IP_SALT`) and, if you use OpenID Connect sign-in, `OIDC_CLIENT_SECRET`; everything else is in `vars` in `wrangler.jsonc`.
 
-- CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests: typecheck, lint, format check and tests on Node 22 and 24, then bundles the Worker with `wrangler deploy --dry-run`. On pull requests it also refuses commits that carry AI co-author or "Generated with" lines. CI does not deploy.
+- CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests: typecheck, lint, format check and tests on Node 22 and 24, then bundles the Worker with `wrangler deploy --dry-run`, and on Node 24 runs `npm run test:workerd` (the smoke check and the official MCP SDK client against the Worker in Cloudflare's runtime). On pull requests it also refuses commits that carry AI co-author or "Generated with" lines. CI does not deploy.
 - Releases are tagged `vX.Y.Z` and recorded in [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog, Semantic Versioning).
 - This README covers the kit and its tagged releases only; it does not describe how any particular deployment, such as [mcp.moraph.com](https://mcp.moraph.com), is built.
 

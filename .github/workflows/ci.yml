@@ -36,6 +36,12 @@ jobs:
       - run: npm test
       - name: Bundle the Worker
         run: npx wrangler deploy --dry-run --outdir dist
+      # The Worker in Cloudflare's runtime with every migration applied, checked by the smoke check and by the official
+      # MCP SDK client, signed in and not. Once per run is enough.
+      - name: Smoke and MCP SDK checks in workerd
+        if: matrix.node == 24
+        timeout-minutes: 10
+        run: npm run test:workerd
 
   # No AI credit in history: main is never rewritten, so stop co-author trailers before they merge.
   commit-messages:
