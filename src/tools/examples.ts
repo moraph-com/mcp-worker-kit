@@ -21,6 +21,17 @@ export const EXAMPLE_TOOLS: Tool[] = [
     title: 'Server time',
     description: 'The current time on the server (UTC) and the server version. Useful to check the connection works.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    // An output schema tells clients what the result holds; the server checks every result against it.
+    outputSchema: {
+      type: 'object',
+      properties: {
+        now: { type: 'string', format: 'date-time' },
+        server: { type: 'string' },
+        version: { type: 'string' },
+      },
+      required: ['now', 'server', 'version'],
+      additionalProperties: false,
+    },
     annotations: { readOnlyHint: true, openWorldHint: false },
     access: 'public',
     run: async () => ({ now: new Date().toISOString(), server: SERVER.name, version: SERVER.version }),

@@ -5,6 +5,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { ORIGIN, connect, mcp, post, setup, toolNames } from './helpers.ts';
+import { TOOLS } from '../src/tools/index.ts';
+import type { Tool } from '../src/tools/types.ts';
 
 describe('JSON-RPC over Streamable HTTP', () => {
   it('initializes with the client protocol version when supported', async () => {
@@ -721,5 +723,69 @@ describe('database failures (475b67ba)', () => {
     assert.equal(count(), before, 'b1 was rolled back with the batch');
     await k.db.batch([ins('b1'), ins('b2')]);
     assert.equal(count(), before + 2, 'used up: the same batch then runs');
+  });
+});
+
+describe('outputSchema', () => {
+  it('is listed, and a result that fits it goes out as structuredContent', async () => {
+    const k = setup();
+    const list = await mcp(k, '/public', 'tools/list');
+    const time = list.body.result.tools.find((t: { name: string }) => t.name === 'server_time');
+    assert.equal(time.outputSchema.type, 'object');
+    assert.deepEqual(time.outputSchema.required, ['now', 'server', 'version']);
+    const search = list.body.result.tools.find((t: { name: string }) => t.name === 'search_notes');
+    assert.equal('outputSchema' in search, false, 'a tool without one lists none');
+    const r = await mcp(k, '/public', 'tools/call', { name: 'server_time', arguments: {} });
+    assert.equal(r.body.result.isError, undefined);
+    assert.deepEqual(Object.keys(r.body.result.structuredContent).sort(), ['now', 'server', 'version']);
+  });
+
+  it("a result that breaks the tool's outputSchema is the tool's bug: a generic message, the mismatch logged", async () => {
+    const k = setup();
+    const t = await connect(k, { write: true });
+    let result: unknown = {};
+    const shaped = (name: string, write: boolean): Tool => ({
+      name,
+      title: name,
+      description: 'test',
+      inputSchema: { type: 'object' },
+      outputSchema: { type: 'object', properties: { n: { type: 'integer' } }, required: ['n'] },
+      access: 'signed_in',
+      write,
+      run: async () => result,
+    });
+    const tools = [shaped('shaped_read', false), shaped('shaped_write', true)];
+    TOOLS.push(...tools);
+    const quiet = console.error;
+    const logged: string[] = [];
+    console.error = (m: string) => void logged.push(String(m));
+    try {
+      const call = (name: string) =>
+        mcp(k, '/mcp', 'tools/call', { name, arguments: {} }, t.access_token).then((r) => r.body.result);
+      result = { n: 2 };
+      assert.deepEqual((await call('shaped_read')).structuredContent, { n: 2 });
+      for (const [bad, why] of [
+        [{ n: 'two' }, /result\.n must be integer/],
+        [{}, /result\.n is required/],
+        [[{ n: 2 }], /result must be an object/],
+        ['text', /result must be an object/],
+      ] as const) {
+        result = bad;
+        const read = await call('shaped_read');
+        assert.equal(read.isError, true);
+        assert.match(read.content[0].text, /Something went wrong running this tool/);
+        assert.equal(read.structuredContent, undefined, 'nothing that breaks the schema goes out');
+        assert.ok(
+          logged.some((l) => l.includes('shaped_read') && why.test(l)),
+          `logged: ${String(why)}`,
+        );
+        const write = await call('shaped_write');
+        assert.equal(write.isError, true);
+        assert.doesNotMatch(write.content[0].text, /Try again shortly/, 'a write tool may have made its change');
+      }
+    } finally {
+      console.error = quiet;
+      for (const x of tools) TOOLS.splice(TOOLS.indexOf(x), 1);
+    }
   });
 });

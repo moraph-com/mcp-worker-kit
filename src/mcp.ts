@@ -198,6 +198,7 @@ const listed = (t: Tool) => ({
   title: t.title,
   description: t.description,
   inputSchema: t.inputSchema,
+  ...(t.outputSchema ? { outputSchema: t.outputSchema } : {}),
   annotations: t.annotations,
 });
 const listedResource = (r: Resource) => ({
@@ -297,6 +298,13 @@ async function call(c: ToolContext, t: Tool, args: Record<string, unknown>) {
   let data: unknown;
   try {
     data = await t.run(c, args);
+    // A result that breaks the tool's own outputSchema is the tool's bug, not something the assistant can fix: it is
+    // handled like any other unexpected error below, and the mismatch is logged. Clients may check structuredContent
+    // against the schema and reject the whole result anyway.
+    if (t.outputSchema) {
+      const wrong = isPlainObject(data) ? check(data, t.outputSchema, 'result') : 'result must be an object.';
+      if (wrong) throw new Error(`The result didn't match the tool's outputSchema: ${wrong}`);
+    }
   } catch (e) {
     // Only a ToolError's message reaches the assistant. Anything else could carry SQL, stack traces or internal
     // names, so the assistant gets a generic message and the details go to the Worker's logs. A write tool can fail
