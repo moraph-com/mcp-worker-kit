@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-19
+
+A connections page where people see and end their own assistant connections, and the daily clean-up checked in
+Cloudflare's runtime. **Apply `migrations/0004_oidc_login_network.sql` (`npm run db:migrate`) before deploying.**
+
 ### Added
 
 - A connections page at `/oauth/continue/connections`: a signed-in person sees the assistants connected to their
@@ -254,7 +259,8 @@ First public release.
 - Tooling: TypeScript type checks, ESLint (typescript-eslint, type-aware), Prettier, `node:test` suite against an
   in-memory D1, CI on Node 22 and 24 with SHA-pinned actions, Dependabot, issue and PR templates, Code of Conduct.
 
-[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.4...HEAD
+[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.4...v0.6.0
 [0.5.4]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.1...v0.5.2
