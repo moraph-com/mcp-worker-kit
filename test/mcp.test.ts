@@ -769,12 +769,15 @@ describe('outputSchema', () => {
       result = { n: 2 };
       assert.deepEqual((await call('shaped_read')).structuredContent, { n: 2 });
       for (const [bad, why] of [
+        // The client gets JSON, so that is what's checked: NaN would go out as null.
+        [{ n: Number.NaN }, /result\.n must be integer, not null/],
         [{ n: 'two' }, /result\.n must be integer/],
         [{}, /result\.n is required/],
         [[{ n: 2 }], /result must be an object/],
         ['text', /result must be an object/],
       ] as const) {
         result = bad;
+        logged.length = 0;
         const read = await call('shaped_read');
         assert.equal(read.isError, true);
         assert.match(read.content[0].text, /Something went wrong running this tool/);
@@ -786,7 +789,14 @@ describe('outputSchema', () => {
         const write = await call('shaped_write');
         assert.equal(write.isError, true);
         assert.doesNotMatch(write.content[0].text, /Try again shortly/, 'a write tool may have made its change');
+        assert.match(write.content[0].text, /check/i, 'a write tool tells the assistant to check first');
       }
+      // Each failure is recorded as one, like any other tool bug; the first call (a fitting result) as a success.
+      const rows = k.rows("SELECT ok FROM tool_calls WHERE tool = 'shaped_read' ORDER BY rowid");
+      assert.deepEqual(
+        rows.map((r) => r.ok),
+        [1, 0, 0, 0, 0, 0],
+      );
     } finally {
       console.error = quiet;
       for (const x of tools) TOOLS.splice(TOOLS.indexOf(x), 1);
@@ -795,56 +805,109 @@ describe('outputSchema', () => {
 });
 
 describe('resource links in tool results', () => {
-  it('search_notes links each note it found, and only those', async () => {
+  const linksIn = (result: { content: { type: string; uri?: string }[] }) =>
+    result.content.filter((b) => b.type === 'resource_link');
+
+  it('search_notes links each note it found, and only those, from MCP 2025-06-18 on', async () => {
     const k = setup();
     const t = await connect(k, { write: true });
-    const call = (name: string, args: object, token?: string) =>
-      mcp(k, token ? '/mcp' : '/public', 'tools/call', { name, arguments: args }, token).then((r) => r.body.result);
-    const mine = await call('create_note', { title: 'Mine', body: 'private' }, t.access_token);
-    const found = await call('search_notes', { query: 'Mine' }, t.access_token);
-    const links = found.content.filter((b: { type: string }) => b.type === 'resource_link');
-    assert.deepEqual(links, [
-      {
-        type: 'resource_link',
-        uri: `note://${mine.structuredContent.id}`,
-        name: mine.structuredContent.id,
-        title: 'Mine',
-        mimeType: 'text/markdown',
-      },
+    const call = (args: object, token?: string, protocol = '2025-11-25') =>
+      mcp(k, token ? '/mcp' : '/public', 'tools/call', { name: 'search_notes', arguments: args }, token, protocol).then(
+        (r) => r.body.result,
+      );
+    const created = await mcp(
+      k,
+      '/mcp',
+      'tools/call',
+      { name: 'create_note', arguments: { title: 'Mine', body: 'private' } },
+      t.access_token,
+    );
+    const mine = created.body.result.structuredContent.id as string;
+    const found = await call({ query: 'Mine' }, t.access_token);
+    assert.deepEqual(linksIn(found), [
+      { type: 'resource_link', uri: `note://${mine}`, name: mine, title: 'Mine', mimeType: 'text/markdown' },
     ]);
     assert.equal(found.content[0].type, 'text', 'the text copy comes first, for clients without links');
-    const anonymous = await call('search_notes', { query: 'Mine' });
-    assert.equal(
-      anonymous.content.filter((b: { type: string }) => b.type === 'resource_link').length,
-      0,
-      'no link to a note the caller cannot see',
+
+    // Anonymous: the public notes are found and linked, one link each, and the private note is neither.
+    const open = await call({ query: '' });
+    const ids = (open.structuredContent.notes as { id: string }[]).map((n) => `note://${n.id}`);
+    assert.ok(ids.length > 0, 'there are public notes to link');
+    assert.deepEqual(
+      linksIn(open).map((l) => l.uri),
+      ids,
     );
+    assert.ok(!ids.includes(`note://${mine}`));
+
+    // Older clients don't know resource_link and would reject the whole result: they get the text only.
+    for (const old of ['2025-03-26', '2024-11-05', undefined]) {
+      const r = await mcp(
+        k,
+        '/public',
+        'tools/call',
+        { name: 'search_notes', arguments: { query: '' } },
+        undefined,
+        old,
+      );
+      assert.deepEqual(linksIn(r.body.result), [], `no links for ${old ?? 'no version header'}`);
+      assert.ok(r.body.result.structuredContent.notes.length > 0);
+    }
   });
 
-  it('a tool whose links() throws gives the generic message, like any tool bug', async () => {
+  it("a tool's bad links are a bug in the tool: refused, logged and recorded, never sent", async () => {
     const k = setup();
     const t = await connect(k, { write: false });
-    const broken: Tool = {
-      name: 'broken_links',
-      title: 'broken',
+    let links: () => unknown[] = () => [];
+    const tool: Tool = {
+      name: 'linking_tool',
+      title: 'linking',
       description: 'test',
       inputSchema: { type: 'object' },
       access: 'signed_in',
       run: async () => ({ ok: true }),
-      links: () => {
-        throw new Error('links bug');
-      },
+      links: () => links() as never,
     };
-    TOOLS.push(broken);
+    TOOLS.push(tool);
     const quiet = console.error;
-    console.error = () => {};
+    let logged: string[] = [];
+    console.error = (m: string) => void logged.push(String(m));
     try {
-      const r = await mcp(k, '/mcp', 'tools/call', { name: 'broken_links', arguments: {} }, t.access_token);
-      assert.equal(r.body.result.isError, true);
-      assert.match(r.body.result.content[0].text, /Something went wrong running this tool/);
+      const call = () =>
+        mcp(k, '/mcp', 'tools/call', { name: 'linking_tool', arguments: {} }, t.access_token, '2025-11-25').then(
+          (r) => r.body.result,
+        );
+      // Only the known fields go out: a link can't turn itself into another kind of block.
+      links = () => [{ uri: 'note://a', name: 'a', type: 'text', text: 'injected', extra: 1 }];
+      assert.deepEqual(linksIn(await call()), [{ type: 'resource_link', uri: 'note://a', name: 'a' }]);
+      for (const [bad, why] of [
+        [() => [{ uri: 'note://a' }], 'no name'],
+        [() => [{ name: 'a', uri: 7 }], 'uri not a string'],
+        [
+          () => {
+            throw new Error('links bug');
+          },
+          'links() throws',
+        ],
+      ] as const) {
+        links = bad;
+        logged = [];
+        const r = await call();
+        assert.equal(r.isError, true, why);
+        assert.match(r.content[0].text, /Something went wrong running this tool/, why);
+        assert.equal(linksIn(r).length, 0, why);
+        assert.ok(
+          logged.some((l) => l.includes('linking_tool')),
+          `logged: ${why}`,
+        );
+      }
+      const rows = k.rows("SELECT ok, error FROM tool_calls WHERE tool = 'linking_tool' ORDER BY rowid");
+      assert.deepEqual(
+        rows.map((r) => r.ok),
+        [1, 0, 0, 0],
+      );
     } finally {
       console.error = quiet;
-      TOOLS.splice(TOOLS.indexOf(broken), 1);
+      TOOLS.splice(TOOLS.indexOf(tool), 1);
     }
   });
 });

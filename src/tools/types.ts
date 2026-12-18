@@ -29,12 +29,13 @@ export interface ToolContext {
   scopes: Set<string>;
   /** The connection (grant) making the call, or null on `/public`. */
   grant: Grant | null;
+  /**
+   * The MCP version of this request: its `MCP-Protocol-Version` header, or 2025-03-26 when there is none, as the
+   * specification says. Features newer than the client's version (such as `resource_link`) are left out.
+   */
+  protocol: string;
 }
 
-/**
- * One MCP tool (MCP 2025-11-25 server/tools). `name`, `title`, `description`, `inputSchema` and `annotations` are
- * sent to clients by `tools/list`. `access`, `write` and `run` stay on the server.
- */
 /** A link to a resource, sent as a `resource_link` content block after the result's text. */
 export interface ResourceLink {
   uri: string;
@@ -43,6 +44,11 @@ export interface ResourceLink {
   description?: string;
   mimeType?: string;
 }
+
+/**
+ * One MCP tool (MCP 2025-11-25 server/tools). `name`, `title`, `description`, `inputSchema`, `outputSchema` and
+ * `annotations` are sent to clients by `tools/list`. `access`, `write`, `run` and `links` stay on the server.
+ */
 
 export interface Tool {
   /** Unique, 1–128 characters of `A-Z a-z 0-9 _ - .` (checked at startup in `tools/index.ts`). */
@@ -73,6 +79,8 @@ export interface Tool {
    * Optional: links to resources in a result (MCP 2025-06-18+ `resource_link` content), so a client can open what the
    * tool found (see `search_notes`). Called with what `run` returned, after any `outputSchema` check. Link only to
    * resources the caller can read: reading one still checks access, but a link to one they can't is a dead end.
+   * Each link needs a string `uri` and `name`; a link without them is treated as a bug in the tool. Links go only to
+   * clients on MCP 2025-06-18 or later, since older clients reject the whole result.
    */
   links?(data: unknown): ResourceLink[];
   /** Who may see and call this tool. See the file header. */

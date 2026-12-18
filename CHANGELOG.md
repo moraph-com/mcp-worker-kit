@@ -5,6 +5,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- Tool results: what is checked against `outputSchema` is exactly the JSON the client gets, so `NaN` (sent as `null`)
+  or a `toJSON()` can't slip past the check, and a field left `undefined` no longer fails it. Links go out only to
+  clients on MCP 2025-06-18 or later, since older ones reject a result with `resource_link` content. Each link must have
+  a string `uri` and `name` and only its known fields are sent, so a link can't change its own block type. Strings are
+  only measured when a schema sets a length, so a long string in a result costs nothing to check. Found by an
+  independent review of the unreleased changes.
+- `test/sdk.test.ts` lists the tools before calling them signed in, so the SDK really checks those results against
+  their output schemas.
+
 ### Added
 
 - Tools can add links to resources to their results (`links`, sent as MCP `resource_link` content after the text).
