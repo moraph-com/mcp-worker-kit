@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-18
+
+Sign-in hardening: day-old cached keys are no longer trusted during an outage, and OpenID Connect sign-in can only be
+started while connecting an assistant. No new migration.
+
 ### Security
 
 - Cached signing keys (Cloudflare Access and OpenID Connect) and the OpenID Connect discovery document carry sign-in
@@ -210,7 +215,8 @@ First public release.
 - Tooling: TypeScript type checks, ESLint (typescript-eslint, type-aware), Prettier, `node:test` suite against an
   in-memory D1, CI on Node 22 and 24 with SHA-pinned actions, Dependabot, issue and PR templates, Code of Conduct.
 
-[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.3...HEAD
+[0.5.3]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.2...v0.5.3
 [0.5.2]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.4.1...v0.5.0
