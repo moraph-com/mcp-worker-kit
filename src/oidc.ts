@@ -28,6 +28,7 @@
  * stops someone at once, roles follow `ADMIN_EMAILS` as it is now, and `GRANT_MAX_DAYS` bounds how long a removal at
  * the provider goes unnoticed, because the provider can't be asked about a person on every tool call.
  */
+import { REQUESTS_PER_NETWORK } from './config.ts';
 import type { Env } from './env.ts';
 import { IdentityUnavailableError, MAX_STALE_SECONDS, type IdentityProvider } from './identity.ts';
 import { CONNECTIONS_PATH, hasPendingRequest } from './oauth.ts';
@@ -36,6 +37,7 @@ import {
   b64urlDecode,
   clean,
   esc,
+  networkKey,
   one,
   page,
   parseCookies,
@@ -51,8 +53,6 @@ const STATE_COOKIE = '__Host-kit_oidc_state';
 const SESSION_COOKIE = '__Host-kit_oidc';
 /** Set by sign-out, so the next sign-in asks the provider to sign someone in afresh. */
 const SWITCH_COOKIE = '__Host-kit_oidc_switch';
-/** The most unfinished sign-ins for the connections page (which has no connection request behind it) at one time. */
-const MAX_OPEN_LOGINS = 1000;
 /** How long the person has to finish signing in at the provider. */
 const LOGIN_MINUTES = 10;
 /** How long a sign-in lasts for the consent screen. Connections themselves last GRANT_MAX_DAYS. */
@@ -381,31 +381,36 @@ export const oidcProvider: IdentityProvider = {
 
     if (url.pathname === '/oidc/login') {
       // Signing in answers a connection request, which /oauth/authorize limits per network, or opens the connections
-      // page. That page has no request behind it, so its sign-ins are capped across all browsers instead: the table
-      // can't be filled, and at worst the cap delays a sign-in to the connections page for a few minutes.
+      // page. That page has no request behind it, so its sign-ins are limited per network here, as connection requests
+      // are: no one network can fill the table or keep anyone else from signing in.
+      let network: string | null = null;
       if (!(await hasPendingRequest(request, env))) {
-        const forConnections = safeNext(url.searchParams.get('next')) === CONNECTIONS_PATH;
-        const open = await one<{ n: number }>(
-          env,
-          'SELECT COUNT(*) AS n FROM oidc_logins WHERE expires_at > ?',
-          sqlTime(Date.now()),
-        );
-        if (!forConnections || (open?.n ?? 0) >= MAX_OPEN_LOGINS)
+        if (safeNext(url.searchParams.get('next')) !== CONNECTIONS_PATH)
           return failPage(
             'Start connecting from your assistant: this page is part of that, and can’t be opened on its own.',
           );
+        network = await networkKey(request, env);
+        const open = await one<{ n: number }>(
+          env,
+          'SELECT COUNT(*) AS n FROM oidc_logins WHERE network_hash = ? AND expires_at > ?',
+          network,
+          sqlTime(Date.now()),
+        );
+        if ((open?.n ?? 0) >= REQUESTS_PER_NETWORK)
+          return failPage('Too many sign-ins from your network. Wait a few minutes and try again.', 429);
       }
       const state = randomId(24);
       const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
       const nonce = randomId(16);
       await q(
         env,
-        'INSERT INTO oidc_logins (state_hash, code_verifier, nonce, next, expires_at) VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO oidc_logins (state_hash, code_verifier, nonce, next, expires_at, network_hash) VALUES (?, ?, ?, ?, ?, ?)',
         await sha256(state),
         verifier,
         nonce,
         safeNext(url.searchParams.get('next')),
         sqlTime(Date.now() + LOGIN_MINUTES * 60e3),
+        network,
       ).run();
       const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
       const to = new URL(doc.authorization_endpoint);

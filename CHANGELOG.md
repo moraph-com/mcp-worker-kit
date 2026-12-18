@@ -10,8 +10,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 - A connections page at `/oauth/continue/connections`: a signed-in person sees the assistants connected to their
   account (name, access, when connected and last used) and disconnects any of them. Only their own connections are
   shown or can be ended, the form works only from the page, and disconnecting ends the tokens at once. The consent
-  screen links to it. Under OpenID Connect, signing in for this page needs no connection request, so its open sign-ins
-  are capped at 1,000.
+  screen links to it. Under OpenID Connect, signing in for this page needs no connection request, so those sign-ins
+  are limited per network (60 open at once). **Apply `migrations/0004_oidc_login_network.sql` before deploying.**
 
 ### Added
 

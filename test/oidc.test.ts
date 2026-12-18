@@ -494,16 +494,35 @@ describe('OpenID Connect allowlist and edge cases', () => {
 });
 
 describe('OpenID Connect sign-in for the connections page', () => {
-  it('may start without a connection request, for that page only, up to a cap', async () => {
+  const forPage = (k: Kit, ip = '203.0.113.7', cookie = '') =>
+    k.call(`/oidc/login?next=${encodeURIComponent('/oauth/continue/connections')}`, {
+      headers: { 'cf-connecting-ip': ip, ...(cookie ? { cookie } : {}) },
+    });
+
+  it('may start without a connection request, for that exact page only', async () => {
     const k = setup(VARS);
-    const forPage = await k.call(`/oidc/login?next=${encodeURIComponent('/oauth/continue/connections')}`);
-    assert.equal(forPage.status, 302, 'the connections page');
-    assert.equal((await k.call('/oidc/login?next=/')).status, 400, 'anything else still needs a request');
-    const insert = k.db.sqlite.prepare(
-      "INSERT INTO oidc_logins (state_hash, code_verifier, nonce, next, expires_at) VALUES (?, 'v', 'n', '/', '2999-01-01 00:00:00')",
-    );
-    for (let i = 0; i < 1000; i++) insert.run(`h${i}`);
-    const capped = await k.call(`/oidc/login?next=${encodeURIComponent('/oauth/continue/connections')}`);
-    assert.equal(capped.status, 400, 'over the cap of open sign-ins');
+    assert.equal((await forPage(k)).status, 302);
+    for (const next of [
+      '/',
+      '/oauth/continue/connections?x',
+      '/oauth/continue/connections/',
+      '/OAUTH/continue/connections',
+    ])
+      assert.equal((await k.call(`/oidc/login?next=${encodeURIComponent(next)}`)).status, 400, next);
+  });
+
+  it('is limited per network, so one network can’t lock anyone else out', async () => {
+    const k = setup(VARS);
+    for (let i = 0; i < 60; i++) assert.equal((await forPage(k)).status, 302);
+    assert.equal((await forPage(k)).status, 429, 'the 61st from one network');
+    assert.equal((await forPage(k, '198.51.100.9')).status, 302, 'another network is unaffected');
+    const pending = await pendingRequest(k);
+    const consent = await k.call('/oidc/login?next=/', {
+      headers: { 'cf-connecting-ip': '203.0.113.7', cookie: pending },
+    });
+    assert.equal(consent.status, 302, 'a sign-in answering a connection request is never held up by it');
+    // Expired sign-ins don't count.
+    k.db.sqlite.prepare("UPDATE oidc_logins SET expires_at = '2000-01-01 00:00:00'").run();
+    assert.equal((await forPage(k)).status, 302);
   });
 });

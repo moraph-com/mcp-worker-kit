@@ -88,7 +88,7 @@ wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate
 | `src/config.ts`            | Server name, scopes, instructions sent to assistants, every lifetime and limit           |
 | `src/util.ts`              | Hashing, the byte-capped body reader, per-network keys, JSON and strict-CSP HTML helpers |
 | `migrations/0001_init.sql` | Tables, with what each column is for                                                     |
-| `migrations/000N_*.sql`    | Later changes: `0002` client metadata expiry, `0003` OpenID Connect sign-in tables       |
+| `migrations/000N_*.sql`    | Later: `0002` client metadata expiry, `0003` OpenID Connect sign-in, `0004` its limit    |
 
 ## Getting started
 
@@ -267,7 +267,7 @@ sequenceDiagram
   signed-in person's own connections. Disconnecting is a form that works only from that page (`Origin` checked) and
   only on the person's own connection, and it ends the connection's tokens at once. The page sits under
   `/oauth/continue`, so an Access application that protects `/oauth/continue` covers it. Under OpenID Connect, signing
-  in for this page needs no connection request, so open sign-ins for it are capped at 1,000 across all browsers.
+  in for this page needs no connection request, so those sign-ins are limited per network instead (60 open at once).
 - **Connections end.** A connection lasts at most `GRANT_MAX_DAYS` (30) however often it's refreshed, and then the person
   signs in through your identity provider again. Someone removed from your sign-in loses their assistants within that
   time, even when the provider can't be asked directly (Cloudflare Access can't).

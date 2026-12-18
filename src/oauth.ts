@@ -627,19 +627,21 @@ export const CONNECTIONS_PATH = '/oauth/continue/connections';
  */
 export async function connectionsPage(request: Request, env: Env, url: URL, idp: IdentityProvider): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'POST') return methodNotAllowed('GET, POST');
+  const problem = (msg: string, status: number) =>
+    page('Your connections', `<h1>Your connections can’t be shown</h1><p>${esc(msg)}</p>`, status);
   let user: User | null;
   try {
     user = await idp.currentUser(request, env, url);
   } catch (e) {
     if (!(e instanceof IdentityUnavailableError)) throw e;
-    const res = await errorPage('Sign-in couldn’t be checked just now. Try again in a minute.', 503);
+    const res = await problem('Sign-in couldn’t be checked just now. Try again in a minute.', 503);
     res.headers.set('retry-after', '60');
     return res;
   }
   if (!user) {
     const login = idp.loginUrl(CONNECTIONS_PATH, url);
     if (login) return new Response(null, { status: 302, headers: { location: login, 'cache-control': 'no-store' } });
-    return errorPage(
+    return problem(
       idp.name === 'none'
         ? 'Sign-in isn’t set up on this server, so there are no connections to show.'
         : 'You aren’t signed in. If this server uses Cloudflare Access, its administrator needs to protect /oauth/continue with it.',
@@ -647,12 +649,15 @@ export async function connectionsPage(request: Request, env: Env, url: URL, idp:
     );
   }
   if (await one(env, 'SELECT 1 FROM users WHERE id = ? AND disabled_at IS NOT NULL', user.id))
-    return errorPage('Your account can’t use this server.', 403);
+    return problem('Your account can’t use this server.', 403);
 
+  // After a disconnect the page shows the result directly (no redirect with a ?result in the address, which anyone
+  // could link to). Reloading sends the form again, which only finds the connection already ended.
+  let notice = '';
   if (request.method === 'POST') {
-    if (!sameOrigin(request)) return errorPage('This request didn’t come from this page.', 403);
+    if (!sameOrigin(request)) return problem('This request didn’t come from this page.', 403);
     const f = await readUrlEncoded(request, MAX_FORM);
-    if (!f) return errorPage('That form was too large.', 413);
+    if (!f) return problem('That form was too large.', 413);
     const grant = f.get('connection') || '';
     // `AND user_id = ?` is the authorization check: someone else's connection is simply not found.
     const own =
@@ -664,11 +669,9 @@ export async function connectionsPage(request: Request, env: Env, url: URL, idp:
         user.id,
       ));
     if (own) await revokeGrant(env, grant, `user:${user.id}`);
-    // 303: the browser follows with a GET, so reloading the page doesn't send the form again.
-    return new Response(null, {
-      status: 303,
-      headers: { location: `${CONNECTIONS_PATH}?${own ? 'ended' : 'gone'}=1`, 'cache-control': 'no-store' },
-    });
+    notice = own
+      ? '<p role="status">Disconnected. That assistant can no longer use your account.</p>'
+      : '<p role="status">That connection had already ended.</p>';
   }
 
   const list = await liveConnections(env, user.id);
@@ -682,11 +685,6 @@ export async function connectionsPage(request: Request, env: Env, url: URL, idp:
 <td><form method="post" action="${CONNECTIONS_PATH}"><input type="hidden" name="connection" value="${esc(c.id)}"><button class="ghost" type="submit">Disconnect<span class="visually-hidden"> ${esc(c.name)}</span></button></form></td></tr>`,
     )
     .join('');
-  const notice = url.searchParams.has('ended')
-    ? '<p role="status">Disconnected. That assistant can no longer use your account.</p>'
-    : url.searchParams.has('gone')
-      ? '<p role="status">That connection had already ended.</p>'
-      : '';
   return page(
     'Your connections',
     `<p class="small">${esc(SERVER.title)}</p><h1>Assistants connected to your account</h1>
