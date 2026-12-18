@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import nodeProcess from 'node:process';
 import { sdkCheck } from './sdk-check.ts';
+import { sdkOAuthCheck } from './sdk-oauth-check.ts';
 import { smoke } from './smoke.ts';
 
 /** The parts of Node's `process` used here (see smoke.ts for why it is typed by hand). */
@@ -51,11 +52,15 @@ async function main(): Promise<number> {
       return 1;
     }
     const port = await freePort();
-    const dev = spawn(wrangler, ['dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state], {
-      cwd: root,
-      env: { ...proc.env, CI: '1' },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const dev = spawn(
+      wrangler, // DEV_LOGIN: the development sign-in (localhost only) lets sdk-oauth-check play the person at the consent screen.
+      ['dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state, '--var', 'DEV_LOGIN:1'],
+      {
+        cwd: root,
+        env: { ...proc.env, CI: '1' },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
     let log = '';
     try {
       await new Promise<void>((resolve, reject) => {
@@ -79,7 +84,7 @@ async function main(): Promise<number> {
       });
       const base = `http://127.0.0.1:${port}`;
       // The smoke check, then the official MCP SDK client using every feature, as a real assistant would.
-      const checks = [...(await smoke(base)), ...(await sdkCheck(base))];
+      const checks = [...(await smoke(base)), ...(await sdkCheck(base)), ...(await sdkOAuthCheck(base))];
       for (const c of checks) proc.stdout.write(`${c.ok ? '✓' : '✗'} ${c.name}: ${c.detail}\n`);
       const failed = checks.filter((c) => !c.ok).length;
       proc.stdout.write(`\nworkerd: ${checks.length - failed} passed, ${failed} failed\n`);
