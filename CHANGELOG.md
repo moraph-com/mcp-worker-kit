@@ -7,6 +7,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `npm test` runs the official MCP SDK client against the server in-process (`test/sdk.test.ts`): listing and
+  calling tools, with the SDK checking each result against its `outputSchema`, reading a resource and getting a
+  prompt, on `/public` and signed in. Until now the SDK was only used by `npm run test:workerd`.
 - Tools can declare an `outputSchema` (MCP 2025-06-18+), listed by `tools/list` so clients know the shape of
   `structuredContent`. Every result is checked against it: one that doesn't fit is treated as a bug in the tool, so the
   assistant gets the generic failure message and the mismatch is logged. `server_time`, `search_notes` and `create_note` have one as examples, and a
