@@ -4,6 +4,8 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { PROMPTS } from '../src/prompts/index.ts';
+import { ToolError } from '../src/tools/types.ts';
 import { connect, mcp, setup } from './helpers.ts';
 
 const names = (r: Awaited<ReturnType<typeof mcp>>) => r.body.result.prompts.map((p: { name: string }) => p.name);
@@ -131,5 +133,84 @@ describe('prompts', () => {
     const { access_token } = await connect(k);
     const r = await mcp(k, '/mcp', 'prompts/get', { name: 'review_my_notes' }, access_token);
     assert.match(r.body.result.messages[0].content.text, /no notes yet/);
+  });
+});
+
+/** Adds prompts to the list for one test, and takes them out again whatever happens. */
+async function withPrompts(extra: (typeof PROMPTS)[number][], run: () => Promise<void>) {
+  PROMPTS.push(...extra);
+  try {
+    await run();
+  } finally {
+    for (const p of extra) PROMPTS.splice(PROMPTS.indexOf(p), 1);
+  }
+}
+
+describe('prompts with their own rules', () => {
+  it('show a role-restricted prompt only to people with that role', async () => {
+    const adminOnly = {
+      name: 'test_admin_report',
+      title: 'Admin report',
+      description: 'Admins only.',
+      access: (u: { roles: string[] }) => u.roles.includes('admin'),
+      get: async () => [{ role: 'user' as const, content: { type: 'text' as const, text: 'report' } }],
+    };
+    await withPrompts([adminOnly], async () => {
+      const k = setup();
+      const user = await connect(k, { name: 'Uma' });
+      const admin = await connect(k, { name: 'Ada', admin: true });
+      const names = async (t: string) =>
+        (await mcp(k, '/mcp', 'prompts/list', {}, t)).body.result.prompts.map((p: { name: string }) => p.name);
+      assert.ok(!(await names(user.access_token)).includes('test_admin_report'));
+      assert.ok((await names(admin.access_token)).includes('test_admin_report'));
+      const refused = await mcp(k, '/mcp', 'prompts/get', { name: 'test_admin_report' }, user.access_token);
+      assert.equal(refused.body.error.message, 'Unknown prompt: test_admin_report');
+      const got = await mcp(k, '/mcp', 'prompts/get', { name: 'test_admin_report' }, admin.access_token);
+      assert.equal(got.body.result.messages[0].content.text, 'report');
+    });
+  });
+
+  it("pass a ToolError's message on, hide any other error, and record both", async () => {
+    const said = {
+      name: 'test_says_no',
+      title: 'Says no',
+      description: 'Refuses with a message.',
+      access: 'public' as const,
+      get: async (): Promise<never> => {
+        throw new ToolError('Pick a topic first.');
+      },
+    };
+    const broke = {
+      name: 'test_breaks',
+      title: 'Breaks',
+      description: 'Fails inside.',
+      access: 'public' as const,
+      get: async (): Promise<never> => {
+        throw new Error('SQLITE_ERROR: secret table name');
+      },
+    };
+    await withPrompts([said, broke], async () => {
+      const k = setup();
+      const a = await mcp(k, '/public', 'prompts/get', { name: 'test_says_no' });
+      assert.deepEqual([a.body.error.code, a.body.error.message], [-32602, 'Pick a topic first.']);
+      const b = await mcp(k, '/public', 'prompts/get', { name: 'test_breaks' });
+      assert.equal(b.body.error.code, -32603);
+      assert.doesNotMatch(JSON.stringify(b.body), /SQLITE|secret/);
+      assert.deepEqual(k.rows('SELECT tool, ok FROM tool_calls ORDER BY id'), [
+        { tool: 'prompt:test_says_no', ok: 0 },
+        { tool: 'prompt:test_breaks', ok: 0 },
+      ]);
+    });
+  });
+
+  it('are not declared in initialize when there are none', async () => {
+    const saved = PROMPTS.splice(0, PROMPTS.length);
+    try {
+      const r = await mcp(setup(), '/public', 'initialize', { protocolVersion: '2025-11-25' });
+      assert.equal(r.body.result.capabilities.prompts, undefined);
+      assert.deepEqual((await mcp(setup(), '/public', 'prompts/list')).body.result.prompts, []);
+    } finally {
+      PROMPTS.push(...saved);
+    }
   });
 });
