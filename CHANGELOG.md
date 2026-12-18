@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `npm run test:workerd` also runs the daily clean-up (the cron handler) in Cloudflare's runtime, after the other checks
+  have written grants, notes and audit rows, so a clean-up statement real D1 refuses fails before a release.
+
 ## [0.5.4] - 2026-12-18
 
 Checks with the official MCP SDK client, CI running them, and updated development dependencies. Nothing changes in the

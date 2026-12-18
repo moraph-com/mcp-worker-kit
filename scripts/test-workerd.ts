@@ -54,7 +54,19 @@ async function main(): Promise<number> {
     const port = await freePort();
     const dev = spawn(
       wrangler, // DEV_LOGIN: the development sign-in (localhost only) lets sdk-oauth-check play the person at the consent screen.
-      ['dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state, '--var', 'DEV_LOGIN:1'],
+      // --test-scheduled: /__scheduled runs the cron handler, so the daily clean-up runs here too.
+      [
+        'dev',
+        '--port',
+        String(port),
+        '--ip',
+        '127.0.0.1',
+        '--persist-to',
+        state,
+        '--var',
+        'DEV_LOGIN:1',
+        '--test-scheduled',
+      ],
       {
         cwd: root,
         env: { ...proc.env, CI: '1' },
@@ -85,6 +97,21 @@ async function main(): Promise<number> {
       const base = `http://127.0.0.1:${port}`;
       // The smoke check, then the official MCP SDK client using every feature, as a real assistant would.
       const checks = [...(await smoke(base)), ...(await sdkCheck(base)), ...(await sdkOAuthCheck(base))];
+      // Last, after the checks have written grants, notes and audit rows: the daily clean-up (the cron handler), which
+      // deletes across every table in one D1 batch, in the real runtime.
+      try {
+        const cron = await fetch(`${base}/__scheduled?cron=${encodeURIComponent('17 4 * * *')}`, {
+          signal: AbortSignal.timeout(30_000),
+        });
+        const text = await cron.text();
+        checks.push({
+          name: 'Daily clean-up (cron)',
+          ok: cron.status === 200 && !/error|exception/i.test(text),
+          detail: `${cron.status}: ${text.trim().slice(0, 100)}`,
+        });
+      } catch (e) {
+        checks.push({ name: 'Daily clean-up (cron)', ok: false, detail: String(e) });
+      }
       for (const c of checks) proc.stdout.write(`${c.ok ? '✓' : '✗'} ${c.name}: ${c.detail}\n`);
       const failed = checks.filter((c) => !c.ok).length;
       proc.stdout.write(`\nworkerd: ${checks.length - failed} passed, ${failed} failed\n`);
