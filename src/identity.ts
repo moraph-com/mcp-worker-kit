@@ -18,8 +18,8 @@
  *   hostname is `localhost` or `127.0.0.1`, so a stray setting in production does nothing.
  * - {@link noProvider}: nothing is configured. `/public` works, and connecting to `/mcp` explains what to set up.
  *
- * To use your own sign-in (Auth0, Okta, Clerk, your app's session cookie), implement `IdentityProvider` and return it
- * from {@link providerFor}. The README section "Plugging in your sign-in" shows how.
+ * For a sign-in that isn't OpenID Connect (your app's own session cookie, say), implement `IdentityProvider` and return
+ * it from {@link providerFor}. The README section "Plugging in your sign-in" shows how.
  */
 import type { Env } from './env.ts';
 import { oidcConfigured, oidcProvider } from './oidc.ts';
