@@ -1,6 +1,6 @@
 {
   "name": "mcp-worker-kit",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "A remote MCP server on Cloudflare Workers with OAuth 2.1, permission tiers and an audit trail.",
   "keywords": [
     "mcp",
