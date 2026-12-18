@@ -118,6 +118,20 @@ describe('prompts', () => {
     assert.deepEqual(rows, [{ tool: 'prompt:find_notes', ok: 1, error: null }]);
   });
 
+  it('record refusals: a hidden prompt and bad arguments, but not a name that matches nothing', async () => {
+    const k = setup();
+    await mcp(k, '/public', 'prompts/get', { name: 'review_my_notes' });
+    await mcp(k, '/public', 'prompts/get', { name: 'no_such_prompt' });
+    await mcp(k, '/public', 'prompts/get', { name: 'find_notes', arguments: { secret: 'my password' } });
+    await mcp(k, '/public', 'prompts/get', { name: 'find_notes', arguments: {} });
+    assert.deepEqual(k.rows('SELECT tool, ok, error FROM tool_calls ORDER BY id'), [
+      { tool: 'prompt:review_my_notes', ok: 0, error: 'Not available to this account.' },
+      { tool: 'prompt:find_notes', ok: 0, error: 'Arguments didn’t match the prompt.' },
+      { tool: 'prompt:find_notes', ok: 0, error: 'Arguments didn’t match the prompt.' },
+    ]);
+    assert.doesNotMatch(JSON.stringify(k.rows('SELECT * FROM tool_calls')), /password|secret/);
+  });
+
   it('refuse a name that is not text, for prompts and tools alike', async () => {
     const k = setup();
     for (const method of ['prompts/get', 'tools/call']) {

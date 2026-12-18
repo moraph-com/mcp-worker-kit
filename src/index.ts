@@ -65,7 +65,7 @@ async function failure(p: string): Promise<Response> {
     return json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: SORRY } }, 500);
   // RFC 6749 §5.2 shape; json() already sends cache-control: no-store.
   if (OAUTH_JSON.has(p)) return json({ error: 'server_error', error_description: SORRY }, 500);
-  if (p.startsWith('/oauth/') || p.startsWith('/dev/'))
+  if (p.startsWith('/oauth/') || p.startsWith('/oidc/') || p.startsWith('/dev/'))
     return page('Something went wrong', `<h1>Something went wrong</h1><p>${SORRY}</p>`, 500);
   return json({ error: SORRY }, 500);
 }

@@ -17,7 +17,8 @@ Moraph's wider vulnerability-reporting policy is at https://trust.moraph.com/vul
 - Set `IP_SALT` as a secret (`npx wrangler secret put IP_SALT`).
 - Protect only `/oauth/continue` with Cloudflare Access, set up OpenID Connect sign-in (`OIDC_ISSUER`,
   `OIDC_CLIENT_ID`, the secret `OIDC_CLIENT_SECRET`, and who may sign in: `OIDC_ALLOWED_DOMAINS` or
-  `OIDC_ALLOWED_EMAILS`), or plug in your own `IdentityProvider`. Never set `DEV_LOGIN`
+  `OIDC_ALLOWED_EMAILS`, or `OIDC_ALLOW_ANY_USER=1` only for a provider that already limits who can sign in, such as
+  a single-tenant Entra ID app), or plug in your own `IdentityProvider`. Never set `DEV_LOGIN`
   outside `.dev.vars`.
 - Keep `ALLOWED_ORIGINS` empty unless a browser-based client needs it.
 - Turn on the `RATE_LIMITER` binding (see `wrangler.jsonc`), or Cloudflare WAF rate limiting, if the server faces the

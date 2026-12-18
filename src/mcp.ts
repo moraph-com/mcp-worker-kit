@@ -412,23 +412,34 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
       // A hidden prompt gets the same answer as one that doesn't exist, so its name gives nothing away.
       if (typeof params.name !== 'string') return rpcError(id, INVALID_PARAMS, 'name must be text.');
       const p = promptsFor(c.user).find((x) => x.name === params.name);
-      if (!p) return rpcError(id, INVALID_PARAMS, `Unknown prompt: ${String(params.name).slice(0, 60)}`);
+      const started = Date.now();
+      if (!p) {
+        // A prompt that exists but is hidden from this caller is recorded as a refusal, as tools are. A name that
+        // matches no prompt isn't: it would let anyone write names of their choosing into the audit trail.
+        const hidden = PROMPTS.find((x) => x.name === params.name);
+        if (hidden) audit(c, `prompt:${hidden.name}`, 'Not available to this account.', started);
+        return rpcError(id, INVALID_PARAMS, `Unknown prompt: ${String(params.name).slice(0, 60)}`);
+      }
+      // Argument errors are recorded with a fixed message: the real one can name what the caller typed.
+      const refuse = (message: string) => {
+        audit(c, `prompt:${p.name}`, 'Arguments didn’t match the prompt.', started);
+        return rpcError(id, INVALID_PARAMS, message);
+      };
       const given = params.arguments ?? {};
-      if (!isPlainObject(given)) return rpcError(id, INVALID_PARAMS, 'arguments must be an object.');
+      if (!isPlainObject(given)) return refuse('arguments must be an object.');
       const declared = p.arguments ?? [];
       // No prototype, so a declared argument called `constructor` or `toString` is missing until it's given.
       const args: Record<string, string> = Object.create(null) as Record<string, string>;
       for (const [k, v] of Object.entries(given)) {
         // Argument names are checked against the prompt's own list, so an unknown name is never echoed back.
-        if (!declared.some((a) => a.name === k)) return rpcError(id, INVALID_PARAMS, 'Unknown argument.');
+        if (!declared.some((a) => a.name === k)) return refuse('Unknown argument.');
         if (typeof v !== 'string' || [...v].length > MAX_PROMPT_ARGUMENT)
-          return rpcError(id, INVALID_PARAMS, `${k} must be text of at most ${MAX_PROMPT_ARGUMENT} characters.`);
+          return refuse(`${k} must be text of at most ${MAX_PROMPT_ARGUMENT} characters.`);
         if (v.trim()) args[k] = v.trim();
       }
       const missing = declared.find((a) => a.required && !args[a.name]);
-      if (missing) return rpcError(id, INVALID_PARAMS, `${missing.name} is required.`);
+      if (missing) return refuse(`${missing.name} is required.`);
       // Recorded like a tool call, under prompt:<name> and never with its arguments: a prompt can read data.
-      const started = Date.now();
       try {
         const messages = await p.get(c, args);
         audit(c, `prompt:${p.name}`, null, started);
