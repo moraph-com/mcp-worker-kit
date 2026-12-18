@@ -8,8 +8,8 @@ import { after, before, beforeEach, describe, it } from 'node:test';
 import type { Env } from '../src/env.ts';
 import { providerFor } from '../src/identity.ts';
 import { daily } from '../src/oauth.ts';
-import { resetOidcCache } from '../src/oidc.ts';
-import { b64url } from '../src/util.ts';
+import { admits, allowed, modulusBits, oidcProvider, resetOidcCache } from '../src/oidc.ts';
+import { b64url, safeNext } from '../src/util.ts';
 import { ORIGIN, REDIRECT, pkce, registerClient, setup, type Kit } from './helpers.ts';
 
 const ISSUER = 'https://idp.example';
@@ -343,5 +343,89 @@ describe('OpenID Connect sign-in', () => {
     await daily(k.env);
     assert.equal(k.rows('SELECT * FROM oidc_logins').length, 0);
     assert.equal(k.rows('SELECT * FROM oidc_sessions').length, 0);
+  });
+});
+
+describe('OpenID Connect allowlist and edge cases', () => {
+  const env = (extra: Partial<Env> = {}) => ({ ...VARS, ...extra }) as Env;
+
+  it('matches domains and addresses exactly, in plain ASCII', () => {
+    const e = env({ OIDC_ALLOWED_DOMAINS: 'Example.com ', OIDC_ALLOWED_EMAILS: ' Ana@Other.org' });
+    assert.ok(allowed('grace@example.com', e));
+    assert.ok(allowed('ana@other.org', e));
+    for (const no of [
+      'bob@other.org',
+      'g@sub.example.com',
+      'g@example.com.evil.net',
+      'g@example.com.',
+      'g@evil-example.com',
+      '\u212Aate@example.com',
+      'grace@exampl\u0435.com',
+      null,
+    ])
+      assert.equal(allowed(no as string | null, e), false, String(no));
+  });
+
+  it('under Google, admits a domain only with a matching hd claim', () => {
+    const google = 'https://accounts.google.com';
+    const e = env({ OIDC_ALLOWED_DOMAINS: 'example.com' });
+    assert.equal(admits('g@example.com', {}, google, e), false, 'a personal account with a company address');
+    assert.equal(admits('g@example.com', { hd: 'other.com' }, google, e), false);
+    assert.ok(admits('g@example.com', { hd: 'example.com' }, google, e));
+    assert.ok(admits('g@example.com', {}, ISSUER, e), 'other providers need no hd');
+    assert.ok(
+      admits('g@example.com', {}, google, env({ OIDC_ALLOWED_DOMAINS: '', OIDC_ALLOWED_EMAILS: 'g@example.com' })),
+    );
+  });
+
+  it("checks the allowlist again after sign-in, and ignores other providers' users", async () => {
+    const k = setup(VARS);
+    const { at, stateCookie } = await startSignIn(k);
+    const session = cookieOf(await callback(k, at.searchParams.get('state')!, stateCookie), '__Host-kit_oidc')!;
+    const id = k.rows("SELECT id FROM users WHERE id LIKE 'oidc:%'")[0].id as string;
+    const req = new Request(`${ORIGIN}/`, { headers: { cookie: session } });
+    assert.ok(await oidcProvider.currentUser(req, k.env, new URL(ORIGIN)));
+    assert.ok(await oidcProvider.lookupUser!(id, k.env));
+    const removed = { ...k.env, OIDC_ALLOWED_DOMAINS: 'other.com' } as Env;
+    assert.equal(await oidcProvider.currentUser(req, removed, new URL(ORIGIN)), null, 'the consent screen');
+    assert.equal(await oidcProvider.lookupUser!(id, removed), null, 'tool calls and refreshes');
+    k.db.sqlite.prepare("INSERT INTO users (id, name, roles) VALUES ('access:x', 'X', '[]')").run();
+    assert.equal(await oidcProvider.lookupUser!('access:x', { ...k.env, OIDC_ALLOW_ANY_USER: '1' } as Env), null);
+  });
+
+  it('puts the issuer in the user id', async () => {
+    const k = setup(VARS);
+    const { at, stateCookie } = await startSignIn(k);
+    await callback(k, at.searchParams.get('state')!, stateCookie);
+    const id = k.rows("SELECT id FROM users WHERE id LIKE 'oidc:%'")[0].id as string;
+    const hash = Buffer.from(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ISSUER))).toString('hex');
+    assert.equal(id, `oidc:${hash.slice(0, 8)}:u-42`);
+  });
+
+  it('after "Not you?", asks the provider to sign someone in afresh', async () => {
+    const k = setup(VARS);
+    const out = await k.call(`/oidc/logout?next=${encodeURIComponent('//evil.example')}`);
+    assert.equal(out.headers.get('location'), '/', 'sign-out stays on this site');
+    const sw = cookieOf(out, '__Host-kit_oidc_switch')!;
+    assert.ok(sw);
+    const login = await k.call('/oidc/login?next=/', { headers: { cookie: sw } });
+    assert.equal(new URL(login.headers.get('location')!).searchParams.get('prompt'), 'login');
+    const again = await k.call('/oidc/login?next=/');
+    assert.equal(new URL(again.headers.get('location')!).searchParams.get('prompt'), null, 'only once');
+  });
+
+  it('counts key size without leading zero bytes', () => {
+    const bytes = (n: number, lead = 0) =>
+      b64url(new Uint8Array([...new Array(lead).fill(0), 0x80, ...new Array(n - 1).fill(1)]));
+    assert.equal(modulusBits(bytes(256)), 2048);
+    assert.equal(modulusBits(bytes(256, 1)), 2048, 'one leading zero byte, as some encoders add');
+    assert.equal(modulusBits(bytes(128, 128)), 1024, 'a 1024-bit key padded to 256 bytes');
+    assert.equal(modulusBits(b64url(new Uint8Array([0, 0]))), 0);
+  });
+
+  it('falls back to / for a return path outside printable ASCII', () => {
+    assert.equal(safeNext('/\u4e2d'), '/');
+    assert.equal(safeNext('/a b'), '/');
+    assert.equal(safeNext('/oauth/continue?req=abc'), '/oauth/continue?req=abc');
   });
 });
