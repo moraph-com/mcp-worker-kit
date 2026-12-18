@@ -292,6 +292,7 @@ h1{font-size:1.5rem;line-height:1.25}code{font:0.9em ui-monospace,monospace;back
 button,input[type=text]{font:inherit;padding:0.5rem 0.9rem;border-radius:6px;border:1px solid #888}button{background:#1a1a1a;color:#fff;cursor:pointer}
 button.ghost{background:transparent;color:inherit}.small{font-size:0.875rem;color:#555}table{border-collapse:collapse}td,th{padding:0.3rem 0.6rem;border-bottom:1px solid #ddd;text-align:left}
 .warn{border-left:4px solid #b45309;padding:0.25rem 0.75rem;background:#fef3c7}a{color:inherit}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (prefers-color-scheme:dark){body{background:#151515;color:#eee}code{background:#2a2a2a}button{background:#eee;color:#151515}.small{color:#aaa}td,th{border-color:#333}.warn{background:#3b2a07}}`;
 let styleHash: Promise<string> | null = null;
 const b64 = (buf: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(buf)));

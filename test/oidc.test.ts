@@ -492,3 +492,37 @@ describe('OpenID Connect allowlist and edge cases', () => {
     assert.equal(safeNext('/oauth/continue?req=abc'), '/oauth/continue?req=abc');
   });
 });
+
+describe('OpenID Connect sign-in for the connections page', () => {
+  const forPage = (k: Kit, ip = '203.0.113.7', cookie = '') =>
+    k.call(`/oidc/login?next=${encodeURIComponent('/oauth/continue/connections')}`, {
+      headers: { 'cf-connecting-ip': ip, ...(cookie ? { cookie } : {}) },
+    });
+
+  it('may start without a connection request, for that exact page only', async () => {
+    const k = setup(VARS);
+    assert.equal((await forPage(k)).status, 302);
+    for (const next of [
+      '/',
+      '/oauth/continue/connections?x',
+      '/oauth/continue/connections/',
+      '/OAUTH/continue/connections',
+    ])
+      assert.equal((await k.call(`/oidc/login?next=${encodeURIComponent(next)}`)).status, 400, next);
+  });
+
+  it('is limited per network, so one network can’t lock anyone else out', async () => {
+    const k = setup(VARS);
+    for (let i = 0; i < 60; i++) assert.equal((await forPage(k)).status, 302);
+    assert.equal((await forPage(k)).status, 429, 'the 61st from one network');
+    assert.equal((await forPage(k, '198.51.100.9')).status, 302, 'another network is unaffected');
+    const pending = await pendingRequest(k);
+    const consent = await k.call('/oidc/login?next=/', {
+      headers: { 'cf-connecting-ip': '203.0.113.7', cookie: pending },
+    });
+    assert.equal(consent.status, 302, 'a sign-in answering a connection request is never held up by it');
+    // Expired sign-ins don't count.
+    k.db.sqlite.prepare("UPDATE oidc_logins SET expires_at = '2000-01-01 00:00:00'").run();
+    assert.equal((await forPage(k)).status, 302);
+  });
+});

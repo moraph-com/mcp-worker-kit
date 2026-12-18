@@ -28,14 +28,16 @@
  * stops someone at once, roles follow `ADMIN_EMAILS` as it is now, and `GRANT_MAX_DAYS` bounds how long a removal at
  * the provider goes unnoticed, because the provider can't be asked about a person on every tool call.
  */
+import { REQUESTS_PER_NETWORK } from './config.ts';
 import type { Env } from './env.ts';
 import { IdentityUnavailableError, MAX_STALE_SECONDS, type IdentityProvider } from './identity.ts';
-import { hasPendingRequest } from './oauth.ts';
+import { CONNECTIONS_PATH, hasPendingRequest } from './oauth.ts';
 import {
   b64url,
   b64urlDecode,
   clean,
   esc,
+  networkKey,
   one,
   page,
   parseCookies,
@@ -378,21 +380,37 @@ export const oidcProvider: IdentityProvider = {
     }
 
     if (url.pathname === '/oidc/login') {
-      if (!(await hasPendingRequest(request, env)))
-        return failPage(
-          'Start connecting from your assistant: this page is part of that, and can’t be opened on its own.',
+      // Signing in answers a connection request, which /oauth/authorize limits per network, or opens the connections
+      // page. That page has no request behind it, so its sign-ins are limited per network here, as connection requests
+      // are: no one network can fill the table or keep anyone else from signing in.
+      let network: string | null = null;
+      if (!(await hasPendingRequest(request, env))) {
+        if (safeNext(url.searchParams.get('next')) !== CONNECTIONS_PATH)
+          return failPage(
+            'Start connecting from your assistant: this page is part of that, and can’t be opened on its own.',
+          );
+        network = await networkKey(request, env);
+        const open = await one<{ n: number }>(
+          env,
+          'SELECT COUNT(*) AS n FROM oidc_logins WHERE network_hash = ? AND expires_at > ?',
+          network,
+          sqlTime(Date.now()),
         );
+        if ((open?.n ?? 0) >= REQUESTS_PER_NETWORK)
+          return failPage('Too many sign-ins from your network. Wait a few minutes and try again.', 429);
+      }
       const state = randomId(24);
       const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
       const nonce = randomId(16);
       await q(
         env,
-        'INSERT INTO oidc_logins (state_hash, code_verifier, nonce, next, expires_at) VALUES (?, ?, ?, ?, ?)',
+        'INSERT INTO oidc_logins (state_hash, code_verifier, nonce, next, expires_at, network_hash) VALUES (?, ?, ?, ?, ?, ?)',
         await sha256(state),
         verifier,
         nonce,
         safeNext(url.searchParams.get('next')),
         sqlTime(Date.now() + LOGIN_MINUTES * 60e3),
+        network,
       ).run();
       const challenge = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)));
       const to = new URL(doc.authorization_endpoint);

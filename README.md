@@ -43,6 +43,8 @@ The kit is published by Fusion Center Labs, the open-source work of the [Moraph 
 - **Small and dependency-free.** TypeScript, D1 and no runtime dependencies. It's small enough to read in one
   sitting, and every module explains its design decisions with the RFC or MCP spec section behind them.
 - **Example tools.** `server_time`, `search_notes`, `create_note`, `audit_log`, `my_connections` and `revoke_connection` (`src/tools/examples.ts`).
+- **A connections page.** At `/oauth/continue/connections`, a signed-in person sees every assistant connected to their
+  account and disconnects any of them, without needing the assistant's help. The consent screen links to it.
 - **Prompts.** Message templates the person picks in their assistant, with the same access rules as tools. Examples:
   `find_notes` and `review_my_notes` (`src/prompts/examples.ts`).
 - **Resources.** Data an assistant reads by URI, fixed (`kit://server/about`) or through a template (`note://{id}`),
@@ -86,7 +88,7 @@ wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate
 | `src/config.ts`            | Server name, scopes, instructions sent to assistants, every lifetime and limit           |
 | `src/util.ts`              | Hashing, the byte-capped body reader, per-network keys, JSON and strict-CSP HTML helpers |
 | `migrations/0001_init.sql` | Tables, with what each column is for                                                     |
-| `migrations/000N_*.sql`    | Later changes: `0002` client metadata expiry, `0003` OpenID Connect sign-in tables       |
+| `migrations/000N_*.sql`    | Later: `0002` client metadata expiry, `0003` OpenID Connect sign-in, `0004` its limit    |
 
 ## Getting started
 
@@ -261,6 +263,11 @@ sequenceDiagram
 - **Access is checked on every call, not once.** Each request re-checks the token, the grant and the person
   (`users.disabled_at`, or your provider's `lookupUser`), and the person's roles as they are now. Disabling someone
   stops all their assistants at once, and token refreshes for them stop too.
+- **People can end connections themselves.** The connections page (`/oauth/continue/connections`) lists only the
+  signed-in person's own connections. Disconnecting is a form that works only from that page (`Origin` checked) and
+  only on the person's own connection, and it ends the connection's tokens at once. The page sits under
+  `/oauth/continue`, so an Access application that protects `/oauth/continue` covers it. Under OpenID Connect, signing
+  in for this page needs no connection request, so those sign-ins are limited per network instead (60 open at once).
 - **Connections end.** A connection lasts at most `GRANT_MAX_DAYS` (30) however often it's refreshed, and then the person
   signs in through your identity provider again. Someone removed from your sign-in loses their assistants within that
   time, even when the provider can't be asked directly (Cloudflare Access can't).

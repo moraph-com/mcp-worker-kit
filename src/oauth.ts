@@ -615,6 +615,89 @@ async function ownRequest(request: Request, env: Env, id: string | null) {
   return r && r.browser_hash === (await sha256(cookie)) ? r : null;
 }
 
+/** The page where a signed-in person sees their connections and ends any of them. */
+export const CONNECTIONS_PATH = '/oauth/continue/connections';
+
+/**
+ * `GET/POST /oauth/continue/connections`: the signed-in person's live connections, each with a Disconnect button.
+ *
+ * It sits under `/oauth/continue` so a Cloudflare Access application that protects `/oauth/continue` covers it too.
+ * Signing in works as on the consent screen. A disconnect is a `POST` from this page only (the `Origin` is checked),
+ * names one connection, and ends it only if it is the signed-in person's own: the same rule `revoke_connection` follows.
+ */
+export async function connectionsPage(request: Request, env: Env, url: URL, idp: IdentityProvider): Promise<Response> {
+  if (request.method !== 'GET' && request.method !== 'POST') return methodNotAllowed('GET, POST');
+  const problem = (msg: string, status: number) =>
+    page('Your connections', `<h1>Your connections can’t be shown</h1><p>${esc(msg)}</p>`, status);
+  let user: User | null;
+  try {
+    user = await idp.currentUser(request, env, url);
+  } catch (e) {
+    if (!(e instanceof IdentityUnavailableError)) throw e;
+    const res = await problem('Sign-in couldn’t be checked just now. Try again in a minute.', 503);
+    res.headers.set('retry-after', '60');
+    return res;
+  }
+  if (!user) {
+    const login = idp.loginUrl(CONNECTIONS_PATH, url);
+    if (login) return new Response(null, { status: 302, headers: { location: login, 'cache-control': 'no-store' } });
+    return problem(
+      idp.name === 'none'
+        ? 'Sign-in isn’t set up on this server, so there are no connections to show.'
+        : 'You aren’t signed in. If this server uses Cloudflare Access, its administrator needs to protect /oauth/continue with it.',
+      401,
+    );
+  }
+  if (await one(env, 'SELECT 1 FROM users WHERE id = ? AND disabled_at IS NOT NULL', user.id))
+    return problem('Your account can’t use this server.', 403);
+
+  // After a disconnect the page shows the result directly (no redirect with a ?result in the address, which anyone
+  // could link to). Reloading sends the form again, which only finds the connection already ended.
+  let notice = '';
+  if (request.method === 'POST') {
+    if (!sameOrigin(request)) return problem('This request didn’t come from this page.', 403);
+    const f = await readUrlEncoded(request, MAX_FORM);
+    if (!f) return problem('That form was too large.', 413);
+    const grant = f.get('connection') || '';
+    // `AND user_id = ?` is the authorization check: someone else's connection is simply not found.
+    const own =
+      /^[0-9a-f]{32}$/.test(grant) &&
+      (await one(
+        env,
+        'SELECT 1 FROM oauth_grants WHERE id = ? AND user_id = ? AND revoked_at IS NULL',
+        grant,
+        user.id,
+      ));
+    if (own) await revokeGrant(env, grant, `user:${user.id}`);
+    notice = own
+      ? '<p role="status">Disconnected. That assistant can no longer use your account.</p>'
+      : '<p role="status">That connection had already ended.</p>';
+  }
+
+  const list = await liveConnections(env, user.id);
+  const when = (t: string | null) => (t ? `${esc(t.slice(0, 16))} UTC` : 'not yet');
+  const rows = list
+    .map(
+      (
+        c,
+      ) => `<tr><td>${esc(c.name)}</td><td>${c.scopes.split(' ').includes('write') ? 'Read and act' : 'Read only'}</td>
+<td>${when(c.created_at)}</td><td>${when(c.last_used_at)}</td>
+<td><form method="post" action="${CONNECTIONS_PATH}"><input type="hidden" name="connection" value="${esc(c.id)}"><button class="ghost" type="submit">Disconnect<span class="visually-hidden"> ${esc(c.name)}</span></button></form></td></tr>`,
+    )
+    .join('');
+  return page(
+    'Your connections',
+    `<p class="small">${esc(SERVER.title)}</p><h1>Assistants connected to your account</h1>
+<p>Signed in as <strong>${esc(user.name)}</strong>${user.email && user.email !== user.name ? ` (${esc(user.email)})` : ''}.${idp.logoutUrl ? ` <a href="${esc(idp.logoutUrl(CONNECTIONS_PATH))}">Not you?</a>` : ''}</p>
+${notice}${
+      list.length
+        ? `<table><thead><tr><th>Assistant</th><th>Access</th><th>Connected</th><th>Last used</th><th><span class="visually-hidden">Action</span></th></tr></thead><tbody>${rows}</tbody></table>
+<p class="small">Disconnecting ends that connection at once. The assistant would have to ask you again to reconnect.</p>`
+        : '<p>No assistant is connected to your account.</p>'
+    }`,
+  );
+}
+
 /**
  * `GET|POST /oauth/continue?req=…`: sign in through the identity provider, then approve or deny.
  *
@@ -748,7 +831,7 @@ ${local ? `<p class="warn">This assistant runs on your own computer (it returns 
 <form method="post" action="${esc(next)}">
 <p><strong>It will be able to:</strong></p><ul><li>${esc(SCOPES.read)}</li></ul>
 ${p.scopes.includes('write') ? `<p><label><input type="checkbox" name="write" value="1"> Also allow it to ${esc(lower(SCOPES.write))}</label></p>` : ''}
-<p class="small">It acts as you, within your current permissions, and every tool call is recorded. After you choose, you return to <strong>${esc(destination(p.redirect_uri))}</strong>. You can disconnect it at any time from your assistant, or by asking it to revoke the connection.</p>
+<p class="small">It acts as you, within your current permissions, and every tool call is recorded. After you choose, you return to <strong>${esc(destination(p.redirect_uri))}</strong>. You can disconnect it at any time from your assistant, by asking it to revoke the connection, or on <a href="${CONNECTIONS_PATH}">your connections page</a>.</p>
 <p><button type="submit" name="decision" value="approve">Allow</button> <button class="ghost" type="submit" name="decision" value="deny">Deny</button></p></form>`,
     200,
     [formTarget(p.redirect_uri)],
