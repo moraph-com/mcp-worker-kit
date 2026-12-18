@@ -32,7 +32,7 @@ The kit is published by Fusion Center Labs, the open-source work of the [Moraph 
   (RFC 7591), authorization code with PKCE S256 only, rotating refresh tokens with reuse detection, revocation
   (RFC 7009), and audience-bound tokens (RFC 8707).
 - **Bring your own sign-in.** The server never checks a password. A small `IdentityProvider` interface asks your existing
-  sign-in who the person is. Cloudflare Access is built in.
+  sign-in who the person is. Cloudflare Access and OpenID Connect (Okta, Auth0, Entra ID, Google, Keycloak) are built in.
 - **Read by default, write by consent.** People always grant `read`. `write` is a separate checkbox on the consent
   screen, and read-only connections never see write tools.
 - **Arguments checked before tools run.** Each tool's `inputSchema` is enforced, so a tool only ever sees arguments that
