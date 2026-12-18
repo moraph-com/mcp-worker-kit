@@ -73,6 +73,14 @@ export const EXAMPLE_TOOLS: Tool[] = [
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
     access: 'public',
+    // Each note found links to its note://{id} resource. The search only returns notes the caller can read.
+    links: (data) =>
+      (data as { notes: { id: string; title: string }[] }).notes.map((n) => ({
+        uri: `note://${n.id}`,
+        name: n.id,
+        title: n.title,
+        mimeType: 'text/markdown',
+      })),
     async run(c, args) {
       // At most eight words, so a query can't be turned into an arbitrarily long chain of LIKE clauses.
       const words = str(args.query, 200).split(/\s+/).filter(Boolean).slice(0, 8);

@@ -60,6 +60,12 @@ describe('the official MCP SDK client', () => {
         notes.map((n) => [n.id, n.private]),
         [[id, true]],
       );
+      // Each note found comes with a resource_link, and the client can open it.
+      const blocks = found.content as { type: string; uri?: string; title?: string; mimeType?: string }[];
+      const link = blocks.find((b) => b.type === 'resource_link');
+      assert.deepEqual(link && [link.uri, link.title, link.mimeType], [`note://${id}`, 'SDK note', 'text/markdown']);
+      const note = await client.readResource({ uri: `note://${id}` });
+      assert.match(String((note.contents[0] as { text?: string }).text), /hello/);
       const prompt = await client.getPrompt({ name: 'review_my_notes', arguments: {} });
       assert.ok(prompt.messages.length > 0);
     } finally {

@@ -7,6 +7,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Tools can add links to resources to their results (`links`, sent as MCP `resource_link` content after the text).
+  `search_notes` links each note it found to `note://<id>`, so a client can open it. A `links` that throws is handled
+  like any other tool bug.
 - `npm test` runs the official MCP SDK client against the server in-process (`test/sdk.test.ts`): listing and
   calling tools, with the SDK checking each result against its `outputSchema`, reading a resource and getting a
   prompt, on `/public` and signed in. Until now the SDK was only used by `npm run test:workerd`.
