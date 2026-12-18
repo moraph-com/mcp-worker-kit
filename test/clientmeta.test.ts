@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { after, beforeEach, describe, it } from 'node:test';
 import { cacheSeconds, METADATA_TIMEOUT_MS, okClientIdUrl } from '../src/clientmeta.ts';
 import { daily } from '../src/oauth.ts';
-import { ORIGIN, REDIRECT, authorizeFlow, devLogin, exchange, mcp, pkce, setup, type Kit } from './helpers.ts';
+import { ORIGIN, REDIRECT, authorizeFlow, devLogin, exchange, form, mcp, pkce, setup, type Kit } from './helpers.ts';
 
 const CLIENT = 'https://app.example/oauth/client.json';
 const realFetch = globalThis.fetch;
@@ -85,6 +85,24 @@ describe('client ID metadata documents', () => {
     assert.equal(row.secret_hash, null);
     assert.equal(row.uri, 'https://app.example');
     assert.ok(row.metadata_expires_at);
+  });
+
+  it('keep an existing connection working after the document is withdrawn, but refuse new ones', async () => {
+    const k = setup();
+    const { verifier, challenge } = await pkce();
+    const params = await authorizeFlow(k, CLIENT, challenge);
+    const t = (await (await exchange(k, CLIENT, params.get('code')!, verifier)).json()) as { refresh_token: string };
+    // The client takes its document down, and the cached copy has expired.
+    answer = () => new Response('gone', { status: 404 });
+    k.db.sqlite.prepare("UPDATE oauth_clients SET metadata_expires_at = '2000-01-01 00:00:00'").run();
+    // As documented: tokens already issued keep working (refresh only uses the stored row) until the connection ends.
+    const refreshed = await k.call(
+      '/oauth/token',
+      form({ grant_type: 'refresh_token', client_id: CLIENT, refresh_token: t.refresh_token }),
+    );
+    assert.equal(refreshed.status, 200);
+    // A new connection fetches the document again, and is refused.
+    await refused(await authorize(k, CLIENT));
   });
 
   it('show the client_id host on the consent screen', async () => {
