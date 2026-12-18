@@ -30,6 +30,7 @@
  */
 import type { Env } from './env.ts';
 import { IdentityUnavailableError, type IdentityProvider } from './identity.ts';
+import { hasPendingRequest } from './oauth.ts';
 import {
   b64url,
   b64urlDecode,
@@ -372,6 +373,10 @@ export const oidcProvider: IdentityProvider = {
     }
 
     if (url.pathname === '/oidc/login') {
+      if (!(await hasPendingRequest(request, env)))
+        return failPage(
+          'Start connecting from your assistant: this page is part of that, and can’t be opened on its own.',
+        );
       const state = randomId(24);
       const verifier = b64url(crypto.getRandomValues(new Uint8Array(32)));
       const nonce = randomId(16);

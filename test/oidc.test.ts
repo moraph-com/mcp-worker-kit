@@ -111,6 +111,21 @@ const cookieOf = (res: Response, name: string) =>
     .map((c) => c.split(';')[0])
     .find((c) => c.startsWith(`${name}=`) && !c.endsWith('='));
 
+/** A browser with a connection request in progress, as /oauth/authorize leaves it: the cookie that /oidc/login needs. */
+async function pendingRequest(k: Kit) {
+  const c = await registerClient(k);
+  const { challenge } = await pkce();
+  const qs = new URLSearchParams({
+    response_type: 'code',
+    client_id: c.client_id,
+    redirect_uri: REDIRECT,
+    code_challenge: challenge,
+    code_challenge_method: 'S256',
+    resource: `${ORIGIN}/mcp`,
+  });
+  return cookieOf(await k.call(`/oauth/authorize?${qs}`), '__Host-kit_oauthreq')!;
+}
+
 /** /oauth/authorize, then /oauth/continue, which sends the browser to /oidc/login, which sends it to the provider. */
 async function startSignIn(k: Kit) {
   const c = await registerClient(k);
@@ -130,7 +145,7 @@ async function startSignIn(k: Kit) {
   assert.equal(toLogin.status, 302);
   const login = toLogin.headers.get('location')!;
   assert.match(login, /^\/oidc\/login\?next=/);
-  const toProvider = await k.call(login);
+  const toProvider = await k.call(login, { headers: { cookie: reqCookie } });
   assert.equal(toProvider.status, 302);
   const at = new URL(toProvider.headers.get('location')!);
   sent = { nonce: at.searchParams.get('nonce')!, challenge: at.searchParams.get('code_challenge')! };
@@ -320,11 +335,25 @@ describe('OpenID Connect sign-in', () => {
 
   it('only returns to a path on this site', async () => {
     const k = setup(VARS);
-    const res = await k.call(`/oidc/login?next=${encodeURIComponent('https://evil.example/')}`);
+    const res = await k.call(`/oidc/login?next=${encodeURIComponent('https://evil.example/')}`, {
+      headers: { cookie: await pendingRequest(k) },
+    });
     const at = new URL(res.headers.get('location')!);
     sent = { nonce: at.searchParams.get('nonce')!, challenge: at.searchParams.get('code_challenge')! };
     const back = await callback(k, at.searchParams.get('state')!, cookieOf(res, '__Host-kit_oidc_state')!);
     assert.equal(back.headers.get('location'), '/');
+  });
+
+  it('can only be opened by a browser that is connecting an assistant', async () => {
+    const k = setup(VARS);
+    const alone = await k.call('/oidc/login?next=/');
+    assert.equal(alone.status, 400);
+    assert.match(await alone.text(), /Start connecting from your assistant/);
+    const forged = await k.call('/oidc/login?next=/', { headers: { cookie: `__Host-kit_oauthreq=${'0'.repeat(48)}` } });
+    assert.equal(forged.status, 400, 'a made-up cookie matches no request');
+    assert.equal(k.rows('SELECT * FROM oidc_logins').length, 0, 'nothing is stored for either');
+    const ok = await k.call('/oidc/login?next=/', { headers: { cookie: await pendingRequest(k) } });
+    assert.equal(ok.status, 302);
   });
 
   it('answers an unexpected failure on its pages with the error page, not JSON', async () => {
@@ -334,7 +363,8 @@ describe('OpenID Connect sign-in', () => {
         throw new Error('D1_ERROR: overloaded');
       },
     } as unknown as D1Database;
-    const res = await k.call('/oidc/login?next=/');
+    // A well-formed request cookie, so the sign-in route reaches the database, which then fails.
+    const res = await k.call('/oidc/login?next=/', { headers: { cookie: `__Host-kit_oauthreq=${'0'.repeat(48)}` } });
     assert.equal(res.status, 500);
     assert.match(res.headers.get('content-type') ?? '', /^text\/html/);
     assert.doesNotMatch(await res.text(), /D1_ERROR|overloaded/);
@@ -421,9 +451,10 @@ describe('OpenID Connect allowlist and edge cases', () => {
     assert.equal(out.headers.get('location'), '/', 'sign-out stays on this site');
     const sw = cookieOf(out, '__Host-kit_oidc_switch')!;
     assert.ok(sw);
-    const login = await k.call('/oidc/login?next=/', { headers: { cookie: sw } });
+    const req = await pendingRequest(k);
+    const login = await k.call('/oidc/login?next=/', { headers: { cookie: `${sw}; ${req}` } });
     assert.equal(new URL(login.headers.get('location')!).searchParams.get('prompt'), 'login');
-    const again = await k.call('/oidc/login?next=/');
+    const again = await k.call('/oidc/login?next=/', { headers: { cookie: req } });
     assert.equal(new URL(again.headers.get('location')!).searchParams.get('prompt'), null, 'only once');
   });
 

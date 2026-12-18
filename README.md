@@ -312,7 +312,9 @@ list is checked again on every request, so taking a domain or address off it end
 Google, a domain on the list also needs Google's `hd` (hosted domain) claim to match, because Google keeps a personal
 account made with a company address marked verified after the person has left.
 
-Sign-in uses the Authorization Code flow with PKCE, a `state` bound to the browser by a cookie and a `nonce`. The ID
+Sign-in uses the Authorization Code flow with PKCE, a `state` bound to the browser by a cookie and a `nonce`. It can
+only be started by a browser that is connecting an assistant (it has a request from `/oauth/authorize`, which is limited
+per network), so requests straight to `/oidc/login` store nothing. The ID
 token must be RS256-signed by a key from the provider's published key set, from the configured issuer, for this
 client, in date and carrying the nonce, or the sign-in is refused. The provider's discovery document must name the
 same issuer. `ADMIN_EMAILS` gives the `admin` role, but only for an email the provider marks as verified

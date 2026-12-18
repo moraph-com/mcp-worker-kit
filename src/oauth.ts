@@ -586,6 +586,22 @@ export async function authorize(request: Request, env: Env, url: URL): Promise<R
 }
 
 /** The authorization request `id`, if this browser started it and it hasn't expired, otherwise null. */
+/**
+ * Whether this browser has a connection request in progress (it went through `/oauth/authorize`, which is limited per
+ * network). Sign-in exists only to answer such a request, so the OpenID Connect sign-in route requires one: a stream of
+ * requests straight to `/oidc/login` can't each store a sign-in row.
+ */
+export async function hasPendingRequest(request: Request, env: Env): Promise<boolean> {
+  const cookie = parseCookies(request)[REQ_COOKIE];
+  if (!cookie || !/^[0-9a-f]{48}$/.test(cookie)) return false;
+  return !!(await one(
+    env,
+    'SELECT 1 FROM oauth_requests WHERE browser_hash = ? AND expires_at > ? LIMIT 1',
+    await sha256(cookie),
+    sqlTime(Date.now()),
+  ));
+}
+
 async function ownRequest(request: Request, env: Env, id: string | null) {
   if (!id || !/^[0-9a-f]{32}$/.test(id)) return null;
   const cookie = parseCookies(request)[REQ_COOKIE];
