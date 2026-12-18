@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- The home page links to the connections page (#106).
+- `npm run test:workerd` also ends the SDK client's connection on the connections page and checks the client is refused
+  afterwards, in Cloudflare's runtime.
+
 ## [0.6.0] - 2026-12-19
 
 A connections page where people see and end their own assistant connections, and the daily clean-up checked in

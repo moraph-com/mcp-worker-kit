@@ -24,7 +24,7 @@ const REDIRECT = 'http://127.0.0.1:9/callback';
 
 /** An in-memory OAuth client, as an assistant keeps one. `code` is filled in by the browser stand-in. */
 function memoryProvider(base: string) {
-  const store: { client?: unknown; tokens?: unknown; verifier?: string; code?: string } = {};
+  const store: { client?: unknown; tokens?: unknown; verifier?: string; code?: string; session?: string } = {};
   const provider: OAuthClientProvider = {
     get redirectUrl() {
       return REDIRECT;
@@ -38,7 +38,11 @@ function memoryProvider(base: string) {
     saveTokens: (t) => void (store.tokens = t),
     saveCodeVerifier: (v) => void (store.verifier = v),
     codeVerifier: () => store.verifier ?? '',
-    redirectToAuthorization: async (url) => void (store.code = await browse(url, base)),
+    redirectToAuthorization: async (url) => {
+      const signedIn = await browse(url, base);
+      store.code = signedIn.code;
+      store.session = signedIn.session;
+    },
   };
   return { provider, store };
 }
@@ -50,7 +54,7 @@ const cookies = (res: Response) =>
     .filter((c) => !c.endsWith('='));
 
 /** Plays the person's browser: follow the authorization link, sign in (development sign-in), press Allow. */
-async function browse(authorizationUrl: URL, base: string): Promise<string> {
+async function browse(authorizationUrl: URL, base: string): Promise<{ code: string; session: string }> {
   const step = async (url: string, init: RequestInit = {}) => {
     const res = await fetch(new URL(url, base), { ...init, redirect: 'manual' });
     if (res.status >= 400) throw new Error(`${new URL(url, base).pathname} answered ${res.status}`);
@@ -75,7 +79,7 @@ async function browse(authorizationUrl: URL, base: string): Promise<string> {
   );
   const code = back.searchParams.get('code');
   if (!code) throw new Error(`no code in the redirect: ${back.search}`);
-  return code;
+  return { code, session };
 }
 
 export async function sdkOAuthCheck(base: string): Promise<Check[]> {
@@ -118,6 +122,26 @@ export async function sdkOAuthCheck(base: string): Promise<Check[]> {
       const attached = r.messages.find((m) => m.content.type === 'resource');
       if (!attached) throw new Error('no note attached');
       return `${r.messages.length} messages, a note attached as a resource`;
+    });
+    await check('the person ends the connection on the connections page', async () => {
+      const page = `${base}/oauth/continue/connections`;
+      const cookie = store.session ?? '';
+      const html = await (await fetch(page, { headers: { cookie }, redirect: 'manual' })).text();
+      const id = /name="connection" value="([0-9a-f]{32})"/.exec(html)?.[1];
+      if (!id) throw new Error('the connection is not listed on the connections page');
+      const res = await fetch(page, {
+        method: 'POST',
+        redirect: 'manual',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', origin: base, cookie },
+        body: new URLSearchParams({ connection: id }).toString(),
+      });
+      if (!(await res.text()).includes('Disconnected')) throw new Error(`no confirmation (${res.status})`);
+      try {
+        await client.listTools();
+      } catch {
+        return 'listed, disconnected, and the SDK client is refused afterwards';
+      }
+      throw new Error('the SDK client still works after the connection was ended');
     });
   } finally {
     await client.close().catch(() => {});
