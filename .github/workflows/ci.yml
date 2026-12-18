@@ -14,7 +14,9 @@ concurrency:
 
 jobs:
   test:
-    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(vars.CI_RUNS_ON) || 'ubuntu-latest' }}
+    # A pull request from a fork runs untrusted code, so it always runs on GitHub-hosted runners, never on the fleet's
+    # self-hosted ones, whatever CI_RUNS_ON or the runner groups' public-repository setting say.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || (vars.CI_RUNS_ON && fromJSON(vars.CI_RUNS_ON)) || 'ubuntu-latest' }}
     strategy:
       matrix:
         node: [22, 24]
@@ -38,7 +40,9 @@ jobs:
   # No AI credit in history: main is never rewritten, so stop co-author trailers before they merge.
   commit-messages:
     if: github.event_name == 'pull_request'
-    runs-on: ${{ vars.CI_RUNS_ON && fromJSON(vars.CI_RUNS_ON) || 'ubuntu-latest' }}
+    # A pull request from a fork runs untrusted code, so it always runs on GitHub-hosted runners, never on the fleet's
+    # self-hosted ones, whatever CI_RUNS_ON or the runner groups' public-repository setting say.
+    runs-on: ${{ github.event.pull_request.head.repo.fork && 'ubuntu-latest' || (vars.CI_RUNS_ON && fromJSON(vars.CI_RUNS_ON)) || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
