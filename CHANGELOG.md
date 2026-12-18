@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- OpenID Connect sign-in (`/oidc/login`) can only be started by a browser with a connection request in progress from
+  `/oauth/authorize`, which is limited per network. Requests straight to `/oidc/login` are refused and store nothing,
+  so the sign-in table can't be filled without the optional `RATE_LIMITER`.
+
 ## [0.5.2] - 2026-12-18
 
 Refused prompt requests in the audit trail, the error page on the OpenID Connect pages, accurate docs, and
