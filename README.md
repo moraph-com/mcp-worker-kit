@@ -415,11 +415,13 @@ export const listInvoices: Tool = {
   `enum`, lengths, ranges and array items. Other keywords such as `format` and `pattern` are passed to clients but not
   checked, so check those in `run` if they matter.
 - `outputSchema` is optional. It tells clients the shape of what `run` returns, so they can rely on the fields of
-  `structuredContent` (see `server_time`). When a tool has one, every result is checked against it, as the MCP
+  `structuredContent` (see `server_time`, `search_notes` and `create_note`). When a tool has one, every result is checked against it, as the MCP
   specification requires. A result that doesn't fit is a bug in the tool: the assistant gets the generic failure
   message and the mismatch goes to the logs.
 - `links` is optional too. It turns a result into links to resources (`resource_link` content), so a client can open
-  what the tool found: `search_notes` links each note to `note://<id>`. Link only to what the caller can read.
+  what the tool found: `search_notes` links each note to `note://<id>`. Link only to what the caller can read. Each
+  link needs a string `uri` and `name`, and links go only to clients on MCP 2025-06-18 or later, since older ones
+  reject the whole result.
 - Throw `ToolError` (or call `fail('…')`) for a message the assistant should pass on. That message is also recorded
   in the audit trail, so don't put argument values in it. Any other error becomes a generic message, and the details
   go to the Worker's logs, not to the assistant. For a `write: true` tool that message says the change may already

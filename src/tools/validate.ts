@@ -1,6 +1,7 @@
 /**
  * @file Checks a tool's arguments against its `inputSchema` before the tool runs, so every tool can trust the shape
- * of what it receives.
+ * of what it receives, and a tool's result against its `outputSchema`, so clients can trust the shape of what they
+ * get.
  *
  * This covers the part of JSON Schema that MCP tools usually need: `type` (object, string, integer, number, boolean,
  * array, null, or a list of them), `properties`, `required`, `additionalProperties: false`, `enum`,
@@ -10,8 +11,9 @@
  * `@cfworker/json-schema`, which runs on Workers.
  *
  * The cost is bounded by the schema, not by the input. The checker only recurses where the schema has a
- * sub-schema, so a deeply nested argument can't make it do more work than the schema describes, and the 64 KB body
- * limit bounds everything else.
+ * sub-schema, so a deeply nested value can't make it do more work than the schema describes. Strings are only
+ * measured when the schema sets a length, and the 64 KB body limit bounds arguments; a result is as large as the tool
+ * makes it.
  */
 
 /** The JSON Schema subset understood here. Unknown keywords are allowed and ignored. */
@@ -58,8 +60,9 @@ export function check(value: unknown, schema: Schema, path = 'arguments'): strin
   if (schema.enum && !schema.enum.some((e) => e === value))
     return `${path} must be one of ${schema.enum.map((e) => JSON.stringify(e)).join(', ')}.`;
   if (typeof value === 'string') {
-    // Code points, not UTF-16 units: "😀" is one character to JSON Schema and to the person typing it.
-    const n = [...value].length;
+    // Code points, not UTF-16 units: "😀" is one character to JSON Schema and to the person typing it. Counted only
+    // when a length is set, so a long string in a tool's result costs nothing to check.
+    const n = schema.minLength !== undefined || schema.maxLength !== undefined ? [...value].length : 0;
     if (schema.minLength !== undefined && n < schema.minLength)
       return `${path} must be at least ${schema.minLength} characters.`;
     if (schema.maxLength !== undefined && n > schema.maxLength)

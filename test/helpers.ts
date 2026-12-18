@@ -149,10 +149,22 @@ export async function connect(k: Kit, opts: { write?: boolean; name?: string; ad
 
 let nextId = 1;
 /** One JSON-RPC request. `body` is parsed JSON on a 200 and raw text otherwise. */
-export async function mcp(k: Kit, path: '/mcp' | '/public', method: string, params: unknown = {}, token?: string) {
+export async function mcp(
+  k: Kit,
+  path: '/mcp' | '/public',
+  method: string,
+  params: unknown = {},
+  token?: string,
+  /** Sent as MCP-Protocol-Version. Without it the server assumes 2025-03-26, as the specification says. */
+  protocol?: string,
+) {
   const res = await k.call(path, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      'content-type': 'application/json',
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(protocol ? { 'mcp-protocol-version': protocol } : {}),
+    },
     body: JSON.stringify({ jsonrpc: '2.0', id: nextId++, method, params }),
   });
   return {

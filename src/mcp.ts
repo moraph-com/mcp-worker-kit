@@ -63,6 +63,8 @@ const MAX_BATCH = 20;
 const DEFAULT_PROTOCOL = '2025-03-26';
 /** The first version without JSON-RPC batching (MCP 2025-06-18 changelog). */
 const BATCHES_REMOVED = '2025-06-18';
+/** The first MCP version with `resource_link` content in tool results. */
+const LINKS_ADDED = '2025-06-18';
 /** What the audit row says for a schema failure. The validator's own message can quote the caller's input. */
 const AUDIT_BAD_ARGUMENTS = 'Arguments didn’t match the tool’s inputSchema.';
 
@@ -296,9 +298,13 @@ async function call(c: ToolContext, t: Tool, args: Record<string, unknown>) {
     return toolError(invalid);
   }
   let data: unknown;
-  let links: ResourceLink[];
+  let links: object[];
   try {
-    data = await t.run(c, args);
+    // What the client gets is the JSON text, so check and send exactly that: NaN and Infinity become null, toJSON()
+    // runs, and undefined fields go, before the outputSchema check rather than after it. A value JSON can't hold
+    // (a BigInt, a cycle) throws here and is handled as a bug in the tool.
+    const json = JSON.stringify(await t.run(c, args));
+    data = json === undefined ? null : (JSON.parse(json) as unknown);
     // A result that breaks the tool's own outputSchema is the tool's bug, not something the assistant can fix: it is
     // handled like any other unexpected error below, and the mismatch is logged. Clients may check structuredContent
     // against the schema and reject the whole result anyway.
@@ -306,7 +312,7 @@ async function call(c: ToolContext, t: Tool, args: Record<string, unknown>) {
       const wrong = isPlainObject(data) ? check(data, t.outputSchema, 'result') : 'result must be an object.';
       if (wrong) throw new Error(`The result didn't match the tool's outputSchema: ${wrong}`);
     }
-    links = t.links?.(data) ?? [];
+    links = c.protocol >= LINKS_ADDED ? resourceLinks(t.links?.(data) ?? []) : [];
   } catch (e) {
     // Only a ToolError's message reaches the assistant. Anything else could carry SQL, stack traces or internal
     // names, so the assistant gets a generic message and the details go to the Worker's logs. A write tool can fail
@@ -327,12 +333,22 @@ async function call(c: ToolContext, t: Tool, args: Record<string, unknown>) {
   // structuredContent must be a JSON object (MCP 2025-06-18+). Any other value goes out as text only. The text copy is
   // kept for clients that predate structuredContent ("SHOULD also return the serialized JSON in a TextContent block").
   return {
-    content: [
-      { type: 'text', text: JSON.stringify(data, null, 2) },
-      ...links.map((l) => ({ type: 'resource_link', ...l })),
-    ],
+    content: [{ type: 'text', text: JSON.stringify(data, null, 2) }, ...links],
     ...(isPlainObject(data) ? { structuredContent: data } : {}),
   };
+}
+
+/**
+ * A tool's links as `resource_link` content blocks: the known fields only, so a link can't set its own `type` or add
+ * anything else, and a link without a string `uri` and `name` (which clients require) is a bug in the tool.
+ */
+function resourceLinks(links: ResourceLink[]): object[] {
+  return links.map((l) => {
+    const { uri, name, title, description, mimeType } = l as unknown as Partial<Record<string, unknown>>;
+    if (typeof uri !== 'string' || typeof name !== 'string') throw new Error('A link needs a string uri and name.');
+    const optional = Object.entries({ title, description, mimeType }).filter(([, v]) => typeof v === 'string');
+    return { type: 'resource_link', uri, name, ...Object.fromEntries(optional) };
+  });
 }
 
 /**
@@ -569,6 +585,7 @@ export async function rpc(
     user: caller?.user ?? null,
     scopes: caller?.scopes ?? new Set(),
     grant: caller?.grant ?? null,
+    protocol: version ?? DEFAULT_PROTOCOL,
   };
   if (Array.isArray(body)) {
     if ((version ?? DEFAULT_PROTOCOL) >= BATCHES_REMOVED)

@@ -51,6 +51,9 @@ describe('the official MCP SDK client', () => {
     const t = await connect(k, { write: true });
     const client = await sdkClient(k, '/mcp', t.access_token);
     try {
+      // The SDK checks results only against output schemas it has seen in tools/list.
+      const listed = (await client.listTools()).tools;
+      assert.ok(listed.find((x) => x.name === 'create_note')?.outputSchema);
       const created = await client.callTool({ name: 'create_note', arguments: { title: 'SDK note', body: 'hello' } });
       assert.equal(created.isError, undefined, JSON.stringify(created.content));
       const { id } = created.structuredContent as { id: string };
