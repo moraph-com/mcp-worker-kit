@@ -29,7 +29,7 @@
  * the provider goes unnoticed, because the provider can't be asked about a person on every tool call.
  */
 import type { Env } from './env.ts';
-import { IdentityUnavailableError, type IdentityProvider } from './identity.ts';
+import { IdentityUnavailableError, MAX_STALE_SECONDS, type IdentityProvider } from './identity.ts';
 import { hasPendingRequest } from './oauth.ts';
 import {
   b64url,
@@ -125,8 +125,10 @@ async function discover(env: Env): Promise<Discovery> {
   const issuer = issuerOf(env);
   if (discovery?.issuer === issuer && Date.now() - discovery.at < CACHE_SECONDS * 1000) return discovery.doc;
   // During a provider outage, ask again at most every REFETCH_SECONDS, so anonymous requests can't each cause a fetch.
+  // A cached document may stand in through an outage, but not past MAX_STALE_SECONDS.
+  const usable = discovery?.issuer === issuer && Date.now() - discovery.at <= MAX_STALE_SECONDS * 1000;
   if (Date.now() - discoveryTried < REFETCH_SECONDS * 1000) {
-    if (discovery?.issuer === issuer) return discovery.doc;
+    if (usable) return discovery!.doc;
     throw new IdentityUnavailableError('OIDC discovery: failed a moment ago');
   }
   discoveryTried = Date.now();
@@ -141,7 +143,7 @@ async function discover(env: Env): Promise<Discovery> {
     return doc;
   } catch (e) {
     console.error(JSON.stringify({ msg: 'OIDC discovery failed', err: String(e) }));
-    if (discovery?.issuer === issuer) return discovery.doc; // through a short outage, keep the last good document
+    if (usable) return discovery!.doc; // through a short outage, keep the last good document
     throw new IdentityUnavailableError(`OIDC discovery: ${String(e)}`);
   }
 }
@@ -163,6 +165,9 @@ async function signingKey(jwksUri: string, kid: string | undefined): Promise<Jwk
     }
   }
   if (keys?.uri !== jwksUri) throw new IdentityUnavailableError('OIDC keys: none fetched yet');
+  // As for Access: stale keys carry sign-in through an outage, but a revoked key mustn't work for as long as it lasts.
+  if (Date.now() - keys.at > MAX_STALE_SECONDS * 1000)
+    throw new IdentityUnavailableError('OIDC keys: cached keys too old and a refetch failed');
   const rsa = keys.keys.filter((k) => k.kty === 'RSA' && (k.use === undefined || k.use === 'sig'));
   // A key set with a single signing key may leave out kid; otherwise kid must match.
   return (kid ? rsa.find((k) => k.kid === kid) : rsa.length === 1 ? rsa[0] : undefined) ?? null;

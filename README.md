@@ -293,7 +293,7 @@ The pattern this kit is built for:
 **Cloudflare Access.** Create an Access application that covers `https://<your-host>/oauth/continue`, and only that
 path, because assistants call the other endpoints directly and can't pass an Access login. Set `ACCESS_TEAM_DOMAIN` to
 your team domain and `ACCESS_AUD` to the application's AUD tag. The Worker verifies the `Cf-Access-Jwt-Assertion`
-JWT: an RS256 signature against your team's published keys (cached, and refetched when Access rotates them), then
+JWT: an RS256 signature against your team's published keys (cached, refetched when Access rotates them, and used through an outage for at most a day), then
 audience, issuer and expiry. `ADMIN_EMAILS` gives listed people the `admin` role, re-read on every call. Access is
 only asked at sign-in, so `GRANT_MAX_DAYS` decides how long a connection outlives someone's removal from Access. To
 cut someone off sooner, set `users.disabled_at`.
