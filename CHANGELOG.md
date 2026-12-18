@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-18
+
+Refused prompt requests in the audit trail, the error page on the OpenID Connect pages, accurate docs, and
+`npm run test:workerd`. No new migration.
+
 ### Added
 
 - `npm run test:workerd` runs the smoke check against the Worker in Cloudflare's runtime (`wrangler dev`), with every
@@ -193,7 +198,8 @@ First public release.
 - Tooling: TypeScript type checks, ESLint (typescript-eslint, type-aware), Prettier, `node:test` suite against an
   in-memory D1, CI on Node 22 and 24 with SHA-pinned actions, Dependabot, issue and PR templates, Code of Conduct.
 
-[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.2...HEAD
+[0.5.2]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.4.0...v0.4.1
