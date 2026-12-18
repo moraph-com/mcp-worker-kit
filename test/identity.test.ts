@@ -152,6 +152,31 @@ describe('Cloudflare Access sign-in', () => {
 
   // A failed fetch used to be retried on every request, so an outage multiplied outbound traffic. With no keys cached,
   // the token can't be checked at all: that is "unavailable", not "invalid" (f033125f), and it is logged.
+  it('stops trusting cached keys a day into an outage, so a revoked key stops working', async () => {
+    resetAccessKeys();
+    down = false;
+    assert.ok(await verifyAccessJwt(await sign(good()), env), 'keys fetched and cached');
+    const realNow = Date.now;
+    try {
+      // An hour into an outage: the cached keys still carry sign-in.
+      down = true;
+      Date.now = () => realNow() + 3600e3;
+      const t1 = Math.floor(Date.now() / 1000);
+      assert.ok(await verifyAccessJwt(await sign(good({ iat: t1, exp: t1 + 300 })), env));
+      // Over a day in: refused as "couldn't check", not accepted on day-old keys.
+      Date.now = () => realNow() + 25 * 3600e3;
+      const t2 = Math.floor(Date.now() / 1000);
+      await assert.rejects(
+        verifyAccessJwt(await sign(good({ iat: t2, exp: t2 + 300 })), env),
+        IdentityUnavailableError,
+      );
+    } finally {
+      Date.now = realNow;
+      down = false;
+      resetAccessKeys();
+    }
+  });
+
   it('during an Access outage, asks for the keys at most every 30 seconds, with a timeout', async (t) => {
     down = true;
     const logged = t.mock.method(console, 'error', () => {});

@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- Cached signing keys (Cloudflare Access and OpenID Connect) and the OpenID Connect discovery document carry sign-in
+  through a provider outage for at most a day (`MAX_STALE_SECONDS`). After that, sign-in answers "try again" instead of
+  trusting day-old keys, so a key the provider revoked during a long outage stops working.
+
 ### Changed
 
 - OpenID Connect sign-in (`/oidc/login`) can only be started by a browser with a connection request in progress from

@@ -333,6 +333,25 @@ describe('OpenID Connect sign-in', () => {
     assert.equal(res.headers.get('retry-after'), '60');
   });
 
+  it('stops trusting a cached discovery document and keys a day into an outage', async () => {
+    const k = setup(VARS);
+    const { at, stateCookie } = await startSignIn(k);
+    assert.equal((await callback(k, at.searchParams.get('state')!, stateCookie)).status, 302, 'all fetched and cached');
+    const realNow = Date.now;
+    const working = globalThis.fetch;
+    try {
+      globalThis.fetch = (async () => {
+        throw new Error('provider down');
+      }) as typeof fetch;
+      Date.now = () => realNow() + 25 * 3600e3;
+      const res = await k.call('/oidc/login?next=/', { headers: { cookie: await pendingRequest(k) } });
+      assert.equal(res.status, 503, 'day-old discovery is not used');
+    } finally {
+      Date.now = realNow;
+      globalThis.fetch = working;
+    }
+  });
+
   it('only returns to a path on this site', async () => {
     const k = setup(VARS);
     const res = await k.call(`/oidc/login?next=${encodeURIComponent('https://evil.example/')}`, {

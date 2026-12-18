@@ -141,6 +141,8 @@ const JWKS_SECONDS = 600;
  * or an Access outage, would turn every sign-in attempt into an outbound request.
  */
 const JWKS_REFETCH_SECONDS = 30;
+/** The oldest a cached key set (or OpenID Connect discovery document) may be and still be used while refetches fail. */
+export const MAX_STALE_SECONDS = 86_400;
 /** How long to wait for the JWKS before giving up. A hung fetch would otherwise hold the sign-in request open. */
 const JWKS_TIMEOUT_MS = 5000;
 /** Allowed clock difference between Access and this Worker when checking `exp` and `nbf` (RFC 7519 §4.1.4). */
@@ -185,6 +187,10 @@ async function accessKey(domain: string, kid: string): Promise<Jwk | null> {
   // (f033125f) No keys at all for this team (a fresh isolate during an Access outage, inside the refetch throttle after
   // a failed fetch): the token can't be checked either way, which is not the same as a token that fails the check.
   if (jwksCache?.domain !== domain) throw new IdentityUnavailableError('Access JWKS: no keys fetched yet');
+  // Cached keys carry sign-in through a short outage, but not forever: a key Access has revoked would otherwise keep
+  // working for as long as the outage lasts. Past MAX_STALE_SECONDS, sign-in waits for a fresh key set instead.
+  if (Date.now() - jwksCache.at > MAX_STALE_SECONDS * 1000)
+    throw new IdentityUnavailableError('Access JWKS: cached keys too old and a refetch failed');
   return jwksCache.keys.find((k) => k.kid === kid) ?? null;
 }
 
