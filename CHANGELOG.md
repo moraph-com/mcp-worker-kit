@@ -5,11 +5,19 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-19
+
 ### Added
 
 - The home page links to the connections page (#106).
 - `npm run test:workerd` also ends the SDK client's connection on the connections page and checks the client is refused
-  afterwards, in Cloudflare's runtime.
+  afterwards, in Cloudflare's runtime (#107).
+
+### Changed
+
+- The template matching speed test allows one second instead of 100 ms, so it doesn't fail on a busy machine; the
+  slow pattern it guards against takes seconds on far shorter input (#108).
+- A test checks that the version the server reports (`SERVER.version`) is the package version.
 
 ## [0.6.0] - 2026-12-19
 
@@ -265,7 +273,8 @@ First public release.
 - Tooling: TypeScript type checks, ESLint (typescript-eslint, type-aware), Prettier, `node:test` suite against an
   in-memory D1, CI on Node 22 and 24 with SHA-pinned actions, Dependabot, issue and PR templates, Code of Conduct.
 
-[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.4...v0.6.0
 [0.5.4]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.2...v0.5.3
