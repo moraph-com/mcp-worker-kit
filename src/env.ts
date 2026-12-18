@@ -16,8 +16,21 @@ export interface Env {
   ACCESS_TEAM_DOMAIN?: string;
   /** The Access application's audience (AUD) tag. The Access JWT verifier checks a token's `aud` claim against it. */
   ACCESS_AUD?: string;
-  /** Comma-separated emails that get the `admin` role under Access sign-in. Re-read on every tool call. */
+  /** Comma-separated emails that get the `admin` role under Access or OpenID Connect sign-in. Re-read on every tool call. */
   ADMIN_EMAILS?: string;
+
+  /**
+   * An OpenID Connect provider's issuer URL, e.g. `https://yourcompany.okta.com` or
+   * `https://login.microsoftonline.com/<tenant>/v2.0`. Together with `OIDC_CLIENT_ID`, this turns on OpenID Connect
+   * sign-in (`oidc.ts`). Register `https://<this host>/oidc/callback` as the redirect URI at the provider.
+   */
+  OIDC_ISSUER?: string;
+  /** The client id this server is registered under at the OpenID Connect provider. */
+  OIDC_CLIENT_ID?: string;
+  /** The client secret, for a confidential client. Set it with `wrangler secret put OIDC_CLIENT_SECRET`. */
+  OIDC_CLIENT_SECRET?: string;
+  /** Scopes to ask for. Default `openid email profile`. */
+  OIDC_SCOPES?: string;
 
   /**
    * `"1"` turns on the name-only development sign-in, and only on `localhost` / `127.0.0.1`. Set it in `.dev.vars` and

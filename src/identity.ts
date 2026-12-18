@@ -7,11 +7,13 @@
  * real directory also stops them here (immediately if the provider implements `lookupUser`, otherwise within
  * `GRANT_MAX_DAYS`).
  *
- * Three providers ship with the kit:
+ * Four providers ship with the kit:
  *
  * - {@link accessProvider}: Cloudflare Access in front of `/oauth/continue`. It verifies the
  *   `Cf-Access-Jwt-Assertion` JWT: RS256 only, the key chosen by `kid` from the team's JWKS, then audience, issuer,
  *   expiry and not-before. This is the production choice.
+ * - `oidcProvider` (`oidc.ts`): any OpenID Connect provider (Okta, Auth0, Entra ID, Google, Keycloak), with the
+ *   Authorization Code flow and PKCE.
  * - {@link devProvider}: a name-only sign-in for `wrangler dev`. It is on only when `DEV_LOGIN=1` **and** the
  *   hostname is `localhost` or `127.0.0.1`, so a stray setting in production does nothing.
  * - {@link noProvider}: nothing is configured. `/public` works, and connecting to `/mcp` explains what to set up.
@@ -20,6 +22,7 @@
  * from {@link providerFor}. The README section "Plugging in your sign-in" shows how.
  */
 import type { Env } from './env.ts';
+import { oidcConfigured, oidcProvider } from './oidc.ts';
 import {
   b64urlDecode,
   clean,
@@ -75,11 +78,12 @@ export interface IdentityProvider {
 }
 
 /**
- * Picks the identity provider from the environment. When both are configured, Access wins over the development
- * sign-in, so a leftover `DEV_LOGIN=1` can't take over from a real setup.
+ * Picks the identity provider from the environment: Cloudflare Access, then OpenID Connect, then the development
+ * sign-in. A real provider always wins over the development sign-in, so a leftover `DEV_LOGIN=1` can't take over.
  */
 export function providerFor(env: Env): IdentityProvider {
   if (env.ACCESS_TEAM_DOMAIN && env.ACCESS_AUD) return accessProvider;
+  if (oidcConfigured(env)) return oidcProvider;
   if (env.DEV_LOGIN === '1') return devProvider;
   return noProvider;
 }

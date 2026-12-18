@@ -79,13 +79,14 @@ wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate
 | `src/oauth.ts`             | The authorization server and `authenticate()`                                            |
 | `src/clientmeta.ts`        | Client ID Metadata Documents: which URLs may be fetched, the fetch, the document's rules |
 | `src/identity.ts`          | `IdentityProvider`, Cloudflare Access, the development sign-in                           |
+| `src/oidc.ts`              | OpenID Connect sign-in: discovery, PKCE, ID token checks, sessions                       |
 | `src/tools/`               | Tool type, argument checking (`validate.ts`), example tools, the tool list               |
 | `src/prompts/`             | Prompt type, example prompts, the prompt list                                            |
 | `src/resources/`           | Resource and template types, URI template matching, example resources, the lists         |
 | `src/config.ts`            | Server name, scopes, instructions sent to assistants, every lifetime and limit           |
 | `src/util.ts`              | Hashing, the byte-capped body reader, per-network keys, JSON and strict-CSP HTML helpers |
 | `migrations/0001_init.sql` | Tables, with what each column is for                                                     |
-| `migrations/0002_*.sql`    | Later changes: `0002` adds when a fetched client metadata document expires               |
+| `migrations/000N_*.sql`    | Later changes: `0002` client metadata expiry, `0003` OpenID Connect sign-in tables       |
 
 ## Getting started
 
@@ -132,7 +133,9 @@ says. Never set it anywhere else.
 | Setting                                | Where                            | What                                                                          |
 | -------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------- |
 | `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`     | `vars` in `wrangler.jsonc`       | Turn on Cloudflare Access sign-in ([below](#plugging-in-your-sign-in))        |
-| `ADMIN_EMAILS`                         | `vars`                           | Comma-separated emails with the `admin` role under Access                     |
+| `ADMIN_EMAILS`                         | `vars`                           | Comma-separated emails with the `admin` role under Access or OpenID Connect   |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`        | `vars`                           | Turn on OpenID Connect sign-in ([below](#plugging-in-your-sign-in))           |
+| `OIDC_CLIENT_SECRET`                   | `wrangler secret put`            | The OpenID Connect client secret, for a confidential client                   |
 | `ALLOWED_ORIGINS`                      | `vars`                           | Browser origins allowed to call `/mcp` and `/public` besides this one, or `*` |
 | `IP_SALT`                              | `wrangler secret put`            | Salt for the per-network keys stored with registrations and sign-in attempts  |
 | `RATE_LIMITER`                         | `ratelimits` in `wrangler.jsonc` | Optional rate limit: anonymous endpoints per network, `/mcp` per connection   |
@@ -273,11 +276,12 @@ The pattern this kit is built for:
 
 `src/identity.ts` picks a provider from the environment:
 
-| Setting                               | Provider                                                                               |
-| ------------------------------------- | -------------------------------------------------------------------------------------- |
-| `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` | **Cloudflare Access** (below)                                                          |
-| `DEV_LOGIN=1` (localhost only)        | **Development** name-only sign-in                                                      |
-| nothing                               | **None.** `/public` works, and connecting to `/mcp` explains that sign-in isn't set up |
+| Setting                               | Provider                                                                                 |
+| ------------------------------------- | ---------------------------------------------------------------------------------------- |
+| `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` | **Cloudflare Access** (below)                                                            |
+| `OIDC_ISSUER` and `OIDC_CLIENT_ID`    | **OpenID Connect**: Okta, Auth0, Microsoft Entra ID, Google, Keycloak and others (below) |
+| `DEV_LOGIN=1` (localhost only)        | **Development** name-only sign-in                                                        |
+| nothing                               | **None.** `/public` works, and connecting to `/mcp` explains that sign-in isn't set up   |
 
 **Cloudflare Access.** Create an Access application that covers `https://<your-host>/oauth/continue`, and only that
 path, because assistants call the other endpoints directly and can't pass an Access login. Set `ACCESS_TEAM_DOMAIN` to
@@ -287,7 +291,19 @@ audience, issuer and expiry. `ADMIN_EMAILS` gives listed people the `admin` role
 only asked at sign-in, so `GRANT_MAX_DAYS` decides how long a connection outlives someone's removal from Access. To
 cut someone off sooner, set `users.disabled_at`.
 
-To use something else, such as your app's session cookie, Auth0, Okta or Clerk, implement the interface and return it from
+**OpenID Connect.** Register a web application at your provider with the redirect URI
+`https://<your-host>/oidc/callback`. Set `OIDC_ISSUER` to its issuer URL (for example `https://yourcompany.okta.com`
+or `https://login.microsoftonline.com/<tenant>/v2.0`) and `OIDC_CLIENT_ID` to the client id, put the client secret in
+with `npx wrangler secret put OIDC_CLIENT_SECRET`, and apply the migrations (`0003` adds the sign-in tables). Sign-in
+uses the Authorization Code flow with PKCE, a `state` bound to the browser by a cookie and a `nonce`. The ID token
+must be RS256-signed by a key from the provider's published key set, from the configured issuer, for this client, in
+date and carrying the nonce, or the sign-in is refused. The provider's discovery document must name the same issuer.
+`ADMIN_EMAILS` gives the `admin` role, but only for an email the provider marks as verified (`email_verified`).
+`OIDC_SCOPES` changes the scopes asked for (default `openid email profile`). As with Access, the provider is only
+asked at sign-in, so `GRANT_MAX_DAYS` bounds how long a connection outlives a removal there; `users.disabled_at` cuts
+someone off at once.
+
+To use something else, such as your app's session cookie, implement the interface and return it from
 `providerFor()`:
 
 ```ts
