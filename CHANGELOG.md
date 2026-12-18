@@ -5,6 +5,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `npm run test:workerd` also connects the official MCP TypeScript SDK client and uses every feature on `/public`
+  (tools, prompts, resources, templates, completions), so a change a real MCP client can't work with fails before a
+  release. The SDK is a development dependency only; the kit still has no runtime dependencies.
+
 ## [0.5.3] - 2026-12-18
 
 Sign-in hardening: day-old cached keys are no longer trusted during an outage, and OpenID Connect sign-in can only be

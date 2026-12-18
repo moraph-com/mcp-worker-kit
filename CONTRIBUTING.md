@@ -16,7 +16,8 @@ npm run format     # fix formatting with Prettier
 ```
 
 Before a release, or after changing a migration or a dependency, also run `npm run test:workerd`: it runs the smoke
-check against the Worker in Cloudflare's runtime with a fresh, fully migrated local database.
+check and the official MCP SDK client against the Worker in Cloudflare's runtime with a fresh, fully migrated local
+database.
 
 Node 22.18 or later runs the TypeScript tests directly. No build step is needed. The README's TypeScript examples are
 type-checked too (`test/readme.test.ts`), so update them when you rename something they use.
