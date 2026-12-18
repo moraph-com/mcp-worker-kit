@@ -650,7 +650,11 @@ export async function continueAuth(request: Request, env: Env, url: URL, idp: Id
     // Single use: the request is gone whatever the decision, so a replayed POST finds nothing. A decline deletes it here;
     // an approval deletes it in the same batch as the grant and code (below), so a failed write leaves it in place.
     if (f.get('decision') !== 'approve') {
-      await q(env, 'DELETE FROM oauth_requests WHERE id = ?', r.id).run();
+      // Only the decision that ends the request is sent back: if an Allow in another tab got there first, it already
+      // returned a code, and sending access_denied as well would give the client two answers to one request.
+      const gone = await q(env, 'DELETE FROM oauth_requests WHERE id = ?', r.id).run();
+      if (!(Number(gone.meta?.changes) > 0))
+        return errorPage('This connection request has already been answered or has expired.');
       return back(p.redirect_uri, {
         error: 'access_denied',
         error_description: 'The person declined.',
@@ -678,12 +682,14 @@ export async function continueAuth(request: Request, env: Env, url: URL, idp: Id
       ),
       q(
         env,
-        'INSERT INTO oauth_grants (id, client_id, user_id, scopes) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM oauth_requests WHERE id = ?)',
+        'INSERT INTO oauth_grants (id, client_id, user_id, scopes) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM oauth_requests WHERE id = ? AND expires_at > ?)',
         grant,
         client.id,
         user.id,
         scopes.join(' '),
         r.id,
+        // Checked again here, in the transaction, not only when the request was looked up a moment earlier.
+        sqlTime(Date.now()),
       ),
       q(
         env,

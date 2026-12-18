@@ -307,6 +307,38 @@ describe('authorization code with PKCE', () => {
   });
 
   // Consent CSRF: a link to /oauth/continue sent to someone else must not let them approve the attacker's request.
+  it('sends no access_denied when another tab has already answered the request', async () => {
+    const k = setup();
+    const c = await registerClient(k);
+    const { challenge } = await pkce();
+    const qs = new URLSearchParams({
+      response_type: 'code',
+      client_id: c.client_id,
+      redirect_uri: REDIRECT,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state: 's',
+      resource: `${ORIGIN}/mcp`,
+    });
+    const a = await k.call(`/oauth/authorize?${qs}`);
+    const next = a.headers.get('location')!;
+    const cookie = `${a.headers.getSetCookie()[0].split(';')[0]}; ${await devLogin(k)}`;
+    // An Allow in another tab wins the moment after this Deny looked the request up: the request row is gone by the
+    // time the Deny deletes it.
+    const prepare = k.db.prepare.bind(k.db);
+    k.db.prepare = ((sql: string) => {
+      if (sql === 'DELETE FROM oauth_requests WHERE id = ?') k.db.sqlite.prepare('DELETE FROM oauth_requests').run();
+      return prepare(sql);
+    }) as typeof k.db.prepare;
+    const res = await k.call(next, {
+      ...form({ decision: 'deny' }),
+      headers: { ...form({}).headers, origin: ORIGIN, cookie },
+    });
+    assert.equal(res.status, 400);
+    assert.equal(res.headers.get('location'), null, 'no second answer is sent to the assistant');
+    assert.match(await res.text(), /already been answered/);
+  });
+
   it('only continues in the browser that started the request', async () => {
     const k = setup();
     const c = await registerClient(k);
