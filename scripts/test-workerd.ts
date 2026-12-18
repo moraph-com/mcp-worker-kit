@@ -1,6 +1,6 @@
 /**
- * @file `npm run test:workerd`: runs the smoke check (`scripts/smoke.ts`) against the Worker in Cloudflare's own runtime
- * (`wrangler dev`, which runs workerd), with a fresh local D1 database that has every migration applied.
+ * @file `npm run test:workerd`: runs the smoke check (`scripts/smoke.ts`) and the official MCP SDK client
+ * (`scripts/sdk-check.ts`) against the Worker in Cloudflare's own runtime (`wrangler dev`, which runs workerd), with a fresh local D1 database that has every migration applied.
  *
  * The unit tests run the Worker under Node with an in-memory D1 stand-in. This catches what they can't: a module that
  * doesn't bundle, an API workerd lacks or implements differently, a migration real D1 refuses. It takes a minute or so,
@@ -12,6 +12,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import nodeProcess from 'node:process';
+import { sdkCheck } from './sdk-check.ts';
 import { smoke } from './smoke.ts';
 
 /** The parts of Node's `process` used here (see smoke.ts for why it is typed by hand). */
@@ -76,7 +77,9 @@ async function main(): Promise<number> {
           reject(new Error(`wrangler dev exited early (${code})`));
         });
       });
-      const checks = await smoke(`http://127.0.0.1:${port}`);
+      const base = `http://127.0.0.1:${port}`;
+      // The smoke check, then the official MCP SDK client using every feature, as a real assistant would.
+      const checks = [...(await smoke(base)), ...(await sdkCheck(base))];
       for (const c of checks) proc.stdout.write(`${c.ok ? '✓' : '✗'} ${c.name}: ${c.detail}\n`);
       const failed = checks.filter((c) => !c.ok).length;
       proc.stdout.write(`\nworkerd: ${checks.length - failed} passed, ${failed} failed\n`);
