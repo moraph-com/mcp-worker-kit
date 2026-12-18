@@ -75,6 +75,11 @@ export interface IdentityProvider {
    * null to end all of their connections at once. Without it, the `users` table decides, through `users.disabled_at`.
    */
   lookupUser?(id: string, env: Env): Promise<User | null>;
+  /**
+   * Optional: where to sign out of this server, returning to `next` afterwards. The consent screen offers it as
+   * "Not you?", so someone at a shared computer can switch accounts.
+   */
+  logoutUrl?(next: string): string;
 }
 
 /**

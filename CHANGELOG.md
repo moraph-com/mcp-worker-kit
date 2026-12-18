@@ -11,7 +11,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   sign people in through Okta, Auth0, Microsoft Entra ID, Google, Keycloak or any other OpenID Connect provider,
   instead of writing an `IdentityProvider`. Authorization Code flow with PKCE, a browser-bound `state` and a `nonce`;
   the ID token is checked for an RS256 signature from the provider's key set, issuer, audience and `azp`, expiry and
-  nonce. `ADMIN_EMAILS` applies only to verified emails. **Apply `migrations/0003_oidc.sql` before deploying.**
+  nonce. Nobody can sign in until `OIDC_ALLOWED_DOMAINS` or `OIDC_ALLOWED_EMAILS` says who may (verified emails), or
+  `OIDC_ALLOW_ANY_USER=1` for a provider that already limits sign-in. `ADMIN_EMAILS` applies only to verified emails.
+  The consent screen offers "Not you?" to sign out. **Apply `migrations/0003_oidc.sql` before deploying.**
 
 ## [0.4.1] - 2026-12-18
 

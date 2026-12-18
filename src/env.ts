@@ -31,6 +31,15 @@ export interface Env {
   OIDC_CLIENT_SECRET?: string;
   /** Scopes to ask for. Default `openid email profile`. */
   OIDC_SCOPES?: string;
+  /** Comma-separated email domains whose verified addresses may sign in through OpenID Connect, e.g. `example.com`. */
+  OIDC_ALLOWED_DOMAINS?: string;
+  /** Comma-separated verified email addresses that may sign in through OpenID Connect. */
+  OIDC_ALLOWED_EMAILS?: string;
+  /**
+   * `"1"`: anyone the OpenID Connect provider signs in may connect. Only for a provider that already limits who can
+   * sign in, such as a single-tenant Entra ID or Okta directory; never for Google or a provider open to sign-ups.
+   */
+  OIDC_ALLOW_ANY_USER?: string;
 
   /**
    * `"1"` turns on the name-only development sign-in, and only on `localhost` / `127.0.0.1`. Set it in `.dev.vars` and

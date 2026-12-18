@@ -727,7 +727,7 @@ ${
     ? `<p>It identifies itself as <strong>${esc(idHost)}</strong>.</p>
 `
     : ''
-}<p>Signed in as <strong>${esc(user.name)}</strong>${user.email && user.email !== user.name ? ` (${esc(user.email)})` : ''}.</p>
+}<p>Signed in as <strong>${esc(user.name)}</strong>${user.email && user.email !== user.name ? ` (${esc(user.email)})` : ''}.${idp.logoutUrl ? ` <a href="${esc(idp.logoutUrl(next))}">Not you?</a>` : ''}</p>
 ${local ? `<p class="warn">This assistant runs on your own computer (it returns to <strong>${esc(destination(p.redirect_uri))}</strong>). Only continue if you started connecting it yourself just now.</p>` : ''}
 <form method="post" action="${esc(next)}">
 <p><strong>It will be able to:</strong></p><ul><li>${esc(SCOPES.read)}</li></ul>
