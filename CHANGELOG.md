@@ -9,7 +9,7 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - Tools can declare an `outputSchema` (MCP 2025-06-18+), listed by `tools/list` so clients know the shape of
   `structuredContent`. Every result is checked against it: one that doesn't fit is treated as a bug in the tool, so the
-  assistant gets the generic failure message and the mismatch is logged. `server_time` has one as an example, and a
+  assistant gets the generic failure message and the mismatch is logged. `server_time`, `search_notes` and `create_note` have one as examples, and a
   tool whose `outputSchema` isn't `type: "object"` stops the Worker at startup.
 
 ## [0.6.1] - 2026-12-19

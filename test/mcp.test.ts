@@ -734,7 +734,11 @@ describe('outputSchema', () => {
     assert.equal(time.outputSchema.type, 'object');
     assert.deepEqual(time.outputSchema.required, ['now', 'server', 'version']);
     const search = list.body.result.tools.find((t: { name: string }) => t.name === 'search_notes');
-    assert.equal('outputSchema' in search, false, 'a tool without one lists none');
+    assert.deepEqual(search.outputSchema.required, ['notes']);
+    const t = await connect(k, { write: false });
+    const mine = await mcp(k, '/mcp', 'tools/list', {}, t.access_token);
+    const connections = mine.body.result.tools.find((x: { name: string }) => x.name === 'my_connections');
+    assert.equal('outputSchema' in connections, false, 'a tool without one lists none');
     const r = await mcp(k, '/public', 'tools/call', { name: 'server_time', arguments: {} });
     assert.equal(r.body.result.isError, undefined);
     assert.deepEqual(Object.keys(r.body.result.structuredContent).sort(), ['now', 'server', 'version']);

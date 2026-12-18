@@ -49,6 +49,28 @@ export const EXAMPLE_TOOLS: Tool[] = [
       },
       additionalProperties: false,
     },
+    outputSchema: {
+      type: 'object',
+      properties: {
+        notes: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              title: { type: 'string' },
+              body: { type: 'string' },
+              created_at: { type: 'string' },
+              private: { type: 'boolean', description: "True for the caller's own notes; false for public ones." },
+            },
+            required: ['id', 'title', 'body', 'created_at', 'private'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['notes'],
+      additionalProperties: false,
+    },
     annotations: { readOnlyHint: true, openWorldHint: false },
     access: 'public',
     async run(c, args) {
@@ -86,6 +108,12 @@ export const EXAMPLE_TOOLS: Tool[] = [
       type: 'object',
       properties: { title: { type: 'string', maxLength: 120 }, body: { type: 'string', maxLength: 4000 } },
       required: ['title', 'body'],
+      additionalProperties: false,
+    },
+    outputSchema: {
+      type: 'object',
+      properties: { id: { type: 'string' }, title: { type: 'string' }, saved: { type: 'boolean', enum: [true] } },
+      required: ['id', 'title', 'saved'],
       additionalProperties: false,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
