@@ -434,7 +434,9 @@ export const listInvoices: Tool = {
   go to the Worker's logs, not to the assistant. For a `write: true` tool that message says the change may already
   have been made and to check before trying again, because a failure (a D1 timeout, say) can come after the write
   committed. Make write tools safe to repeat where you can, for example by taking an id the client supplies.
-- Annotations such as `readOnlyHint` are hints for clients, not a security boundary. `access` and `write` are.
+- Annotations such as `readOnlyHint` are hints for clients, not a security boundary. `access` and `write` are. Clients
+  may run a read-only tool without asking, so a `write: true` tool that says `readOnlyHint: true` stops the Worker from
+  starting, as does an unknown hint.
 - `icons` is optional: images clients that show icons put next to the tool, such as
   `[{ src: 'https://example.com/invoice.png', mimeType: 'image/png', sizes: ['48x48'] }]` (MCP 2025-11-25). Prompts,
   resources, templates and `SERVER` in `src/config.ts` take the same. A `src` must be an `https:` URL or an inline
