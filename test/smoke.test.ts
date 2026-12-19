@@ -9,6 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, it } from 'node:test';
 import { smoke } from '../scripts/smoke.ts';
+import { promptsFor } from '../src/mcp.ts';
+import { PROMPTS } from '../src/prompts/index.ts';
 import { ORIGIN, setup } from './helpers.ts';
 
 type Kit = ReturnType<typeof setup>;
@@ -20,6 +22,24 @@ const failures = async (doFetch: (url: string, init?: RequestInit) => Promise<Re
   (await smoke(ORIGIN, doFetch)).filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`);
 
 describe('smoke check', () => {
+  it('counts every item of a list that comes in pages', async () => {
+    const extra = Array.from({ length: 250 }, (_, i) => ({
+      name: `test_smoke_${i}`,
+      title: 'Smoke',
+      description: 'For paging.',
+      access: 'public' as const,
+      get: async () => [],
+    }));
+    PROMPTS.push(...extra);
+    try {
+      const checks = await smoke(ORIGIN, via(setup()));
+      const prompts = checks.find((c) => c.name === 'Public prompts');
+      assert.equal(prompts?.detail, `${promptsFor(null).length} prompts`);
+    } finally {
+      PROMPTS.splice(PROMPTS.indexOf(extra[0]!), extra.length);
+    }
+  });
+
   it('passes every check on a working server', async () => {
     const checks = await smoke(ORIGIN, via(setup()));
     assert.deepEqual(

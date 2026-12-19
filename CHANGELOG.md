@@ -33,7 +33,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   says `readOnlyHint: true` (which a client could run without asking), a read-only tool that says it's destructive, or
   an unknown or non-boolean tool hint. The tool checks are in `toolProblem` (`src/tools/index.ts`).
 - **Paged lists.** `tools/list`, `prompts/list`, `resources/list` and `resources/templates/list` come in pages of
-  `LIST_PAGE_SIZE` (100) with a `nextCursor` while more remain. A cursor the server didn't give gets `-32602`.
+  `LIST_PAGE_SIZE` (100) with a `nextCursor` while more remain. A cursor the server didn't give gets `-32602`. `npm run smoke`
+  follows the pages, so it counts every item.
 - `kit://server/about` also lists the resources and templates the caller can read, and the `instructions` sent on
   `initialize` point to it when the caller can read it.
 - The signed-in person's name in the `instructions` is cleaned to one line of at most 100 characters, so a name from
