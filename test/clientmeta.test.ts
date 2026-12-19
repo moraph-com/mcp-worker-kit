@@ -226,10 +226,35 @@ describe('client ID metadata documents', () => {
   });
 });
 
+describe('client ID metadata documents that can’t be read', () => {
+  it('refuses a document that isn’t JSON, or that breaks off while downloading, without saying what it held', async () => {
+    const k = setup();
+    answer = () => serve('<html>not json</html>');
+    assert.match(await refused(await authorize(k, CLIENT)), /isn.t JSON/);
+    answer = () =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode('{"client_id":'));
+            c.error(new Error('connection reset'));
+          },
+        }),
+        { headers: { 'content-type': 'application/json' } },
+      );
+    const text = await refused(await authorize(k, CLIENT));
+    assert.match(text, /couldn.t be fetched/);
+    assert.doesNotMatch(text, /connection reset|"client_id":/);
+  });
+});
+
 describe('okClientIdUrl', () => {
   it('accepts an https URL with a path on a public host', () => {
     assert.ok(okClientIdUrl(CLIENT, 'mcp.example.com'));
     assert.ok(okClientIdUrl('https://app.example:8443/c?v=1', 'mcp.example.com'));
+  });
+  it('refuses an address that isn’t a URL at all', () => {
+    assert.ok(!okClientIdUrl('https://', 'mcp.example.com'));
+    assert.ok(!okClientIdUrl('https://exa mple.com/c.json', 'mcp.example.com'));
   });
   it('refuses the server’s own host and single-label hosts', () => {
     assert.ok(!okClientIdUrl('https://mcp.example.com/c.json', 'mcp.example.com'));
