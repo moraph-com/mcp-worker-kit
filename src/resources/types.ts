@@ -20,9 +20,19 @@ import type { Completer } from '../completions.ts';
 import type { User } from '../identity.ts';
 import type { ToolContext } from '../tools/types.ts';
 
-/** What reading a resource gives: its text and its media type. */
+/** What reading a resource gives: its text, or its bytes ({@link ResourceBlob}), and its media type. */
+export type ResourceContents = ResourceText | ResourceBlob;
+
+/** A text resource, such as Markdown or JSON. */
 export interface ResourceText {
   text: string;
+  /** Defaults to the resource's own `mimeType`. */
+  mimeType?: string;
+}
+
+/** A binary resource, such as an image or a PDF. It's sent base64-encoded (`blob` in MCP). */
+export interface ResourceBlob {
+  blob: Uint8Array;
   /** Defaults to the resource's own `mimeType`. */
   mimeType?: string;
 }
@@ -39,7 +49,7 @@ interface Common {
 /** A resource with one fixed URI. */
 export interface Resource extends Common {
   uri: string;
-  read(c: ToolContext): Promise<ResourceText>;
+  read(c: ToolContext): Promise<ResourceContents>;
 }
 
 /** A family of resources sharing a URI template. */
@@ -52,9 +62,19 @@ export interface ResourceTemplate extends Common {
    * @returns The resource, or null when there is none this caller may read: the answer is then "not found", the same
    *   as for a URI that matches nothing, so a hidden resource can't be told from a missing one.
    */
-  read(c: ToolContext, vars: Record<string, string>): Promise<ResourceText | null>;
+  read(c: ToolContext, vars: Record<string, string>): Promise<ResourceContents | null>;
   /** Suggestions for each variable while the person types (`completion/complete`), by variable name. */
   complete?: Record<string, Completer>;
+}
+
+/**
+ * Base64 for a binary resource's `blob`. Built in pieces, because `String.fromCharCode(...bytes)` on a large array
+ * overflows the call stack.
+ */
+export function base64(bytes: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
 }
 
 /**

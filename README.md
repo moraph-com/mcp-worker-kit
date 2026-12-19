@@ -495,6 +495,8 @@ export const invoice: ResourceTemplate = {
 - A resource the caller may not read, and one that `read` returns null for, both answer `-32002 Resource not found`, so
   a hidden resource can't be told from a missing one.
 - Each read and each refusal is recorded in the audit trail as `resource:<name>`, never with its URI.
+- `read` returns `{ text }` for text, or `{ blob }` with a `Uint8Array` for binary data such as an image or a PDF,
+  which is sent base64-encoded. Either may also set `mimeType`, which replaces the resource's own for that read.
 - `complete: { variable: async (c, typed) => [...] }` suggests values for a template variable, as `note://{id}` does
   with the ids of notes the caller can read.
 - Leave both lists empty and the server doesn't declare the resources capability at all.
@@ -555,7 +557,7 @@ day's run removes what this one didn't.
   message. Write tools are hidden from such connections anyway.
 - Refresh-token reuse ends the connection with no grace period. That's strict rotation (RFC 9700 §4.14.2): a client that
   loses a refresh response has to connect again.
-- Prompts and resources are text only (no images, audio or binary contents), and resources can't be subscribed to.
+- Prompts are text only (no images or audio), and resources can't be subscribed to.
 - Registration is open to any client (that's how MCP clients connect), so the per-network limits are the main protection.
   Hosted assistants register from their providers' servers, so many of your users can share one "network". Raise
   `REGISTRATIONS_PER_HOUR` for a large rollout. Turn on `RATE_LIMITER`, or put Cloudflare WAF rate limiting in front, if
