@@ -268,6 +268,40 @@ describe('prompts with their own rules', () => {
     });
   });
 
+  it('refuse a malformed message with the generic error, and record the failure', async () => {
+    const bytes = new Uint8Array([1]);
+    const bad: unknown[] = [
+      { role: 'user', content: { type: 'image', data: bytes } },
+      { role: 'user', content: { type: 'audio', data: bytes, mimeType: 7 } },
+      {
+        role: 'user',
+        content: { type: 'resource', resource: { uri: 'kit://x', mimeType: 'text/plain', text: 'a', blob: bytes } },
+      },
+      { role: 'user', content: { type: 'resource', resource: { uri: 1, mimeType: 'text/plain', text: 'a' } } },
+      { role: 'user', content: { type: 'resource', resource: { uri: 'kit://x', mimeType: 'text/plain' } } },
+      { role: 'user', content: { type: 'text', text: 5 } },
+      { role: 'system', content: { type: 'text', text: 'a' } },
+      { role: 'user', content: { type: 'video', data: bytes } },
+      null,
+    ];
+    const prompts = bad.map((m, i) => ({
+      name: `test_bad_${i}`,
+      title: 'Bad',
+      description: 'Malformed.',
+      access: 'public' as const,
+      get: async () => [m as never],
+    }));
+    await withPrompts(prompts, async () => {
+      const k = setup();
+      for (const p of prompts) {
+        const r = await mcp(k, '/public', 'prompts/get', { name: p.name });
+        assert.equal(r.body.error?.code, -32603, p.name);
+      }
+      assert.ok(k.rows('SELECT ok FROM tool_calls').every((r) => r.ok === 0));
+      assert.equal(k.rows('SELECT ok FROM tool_calls').length, bad.length);
+    });
+  });
+
   it('send audio to clients on MCP 2025-03-26 or later, and refuse older ones', async () => {
     const voice = {
       name: 'test_voice',

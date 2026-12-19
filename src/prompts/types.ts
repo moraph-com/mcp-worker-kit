@@ -45,7 +45,7 @@ export interface PromptMessage {
  * `get` stay on the server.
  */
 export interface Prompt {
-  /** Unique, 1–128 characters of `A-Z a-z 0-9 _ - .` (checked at startup in `prompts/index.ts`). */
+  /** Unique, 1–57 characters of `A-Z a-z 0-9 _ - .` (checked at startup in `prompts/index.ts`). */
   name: string;
   title: string;
   /** Shown next to the prompt by clients that show icons (MCP 2025-11-25). Checked at startup. */

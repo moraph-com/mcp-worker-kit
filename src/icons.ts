@@ -30,9 +30,12 @@ export function iconProblem(icons: unknown): string | null {
   for (const icon of icons as Partial<Record<string, unknown>>[]) {
     const { src, mimeType, sizes, theme, ...rest } = icon ?? {};
     if (Object.keys(rest).length) return `an icon has an unknown field (${Object.keys(rest).join(', ')})`;
-    if (typeof src !== 'string' || !/^(https:\/\/\S+|data:image\/[a-z0-9.+-]+[;,]\S+)$/i.test(src))
+    if (typeof src !== 'string' || !/^(https:\/\/|data:image\/[a-z0-9.+-]+[;,])[^\s\p{Cc}]+$/iu.test(src))
       return 'an icon src must be an https: URL or a data:image/ URI';
-    if (mimeType !== undefined && (typeof mimeType !== 'string' || !/^image\/[a-z0-9.+-]+$/i.test(mimeType)))
+    if (
+      mimeType !== undefined &&
+      (typeof mimeType !== 'string' || !/^image\/[a-z0-9.+-]+(\s*;\s*[a-z0-9-]+=[^;\s]+)*$/i.test(mimeType))
+    )
       return 'an icon mimeType must be an image type, such as image/png';
     if (
       sizes !== undefined &&

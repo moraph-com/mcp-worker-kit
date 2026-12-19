@@ -112,6 +112,8 @@ describe('the official MCP SDK client', () => {
       );
       const image = got.messages[0].content as { data: string };
       assert.deepEqual(new Uint8Array(Buffer.from(image.data, 'base64')), bytes);
+      const pdf = got.messages[1].content as { resource: { blob: string } };
+      assert.deepEqual(new Uint8Array(Buffer.from(pdf.resource.blob, 'base64')), bytes);
     } finally {
       await client.close();
       RESOURCES.splice(RESOURCES.indexOf(resource), 1);
