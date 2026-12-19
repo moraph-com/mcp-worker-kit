@@ -26,6 +26,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- A write tool that says `readOnlyHint: true`, which a client could run without asking the person, stops the Worker
+  from starting, as does an unknown or non-boolean tool hint. The checks are in `toolProblem` (`src/tools/index.ts`).
 - Resources and templates can carry annotations (`audience`, `priority`, `lastModified`), and a fixed resource its
   `size` in bytes, sent with the listings so clients can decide what to show or load. Checked when the Worker starts.
 - Icons (MCP 2025-11-25): tools, prompts, resources, templates and the server can each list `icons`, which clients

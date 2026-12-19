@@ -13,14 +13,30 @@ export const TOOLS: Tool[] = [...EXAMPLE_TOOLS, ...CONNECTION_TOOLS];
 
 /** MCP 2025-11-25 server/tools, "Tool Names": 1–128 characters, case-sensitive, from this set. */
 const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
+const HINTS = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'];
+
+/** Why a tool can't be offered, or null if it can. Names are checked for uniqueness separately, below. */
+export function toolProblem(t: Tool): string | null {
+  if (!TOOL_NAME.test(t.name)) return `Tool name ${JSON.stringify(t.name)} isn't a valid MCP tool name`;
+  const icon = iconProblem(t.icons);
+  if (icon) return `Tool ${t.name}: ${icon}`;
+  // MCP: an output schema describes structuredContent, which is always a JSON object.
+  if (t.outputSchema && t.outputSchema.type !== 'object') return `Tool ${t.name}: outputSchema must have type "object"`;
+  const hints = (t.annotations ?? {}) as Partial<Record<string, unknown>>;
+  for (const [k, v] of Object.entries(hints))
+    if (!HINTS.includes(k) || typeof v !== 'boolean')
+      return `Tool ${t.name}: annotations.${k} isn't a known true/false hint`;
+  // Clients may run a read-only tool without asking the person first. A write tool that claims to be read-only would
+  // have its changes made unconfirmed.
+  if (t.write && hints.readOnlyHint === true)
+    return `Tool ${t.name} changes data (write: true) but says readOnlyHint: true`;
+  return null;
+}
+
 const names = new Set<string>();
 for (const t of TOOLS) {
-  if (!TOOL_NAME.test(t.name)) throw new Error(`Tool name ${JSON.stringify(t.name)} isn't a valid MCP tool name`);
+  const problem = toolProblem(t);
+  if (problem) throw new Error(problem);
   if (names.has(t.name)) throw new Error(`Two tools are called ${t.name}`);
   names.add(t.name);
-  const icon = iconProblem(t.icons);
-  if (icon) throw new Error(`Tool ${t.name}: ${icon}`);
-  // MCP: an output schema describes structuredContent, which is always a JSON object.
-  if (t.outputSchema && t.outputSchema.type !== 'object')
-    throw new Error(`Tool ${t.name}: outputSchema must have type "object"`);
 }
