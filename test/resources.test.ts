@@ -51,6 +51,7 @@ describe('resources', () => {
     assert.equal(c.mimeType, 'text/markdown');
     assert.match(c.text, /`search_notes`/);
     assert.match(c.text, /`find_notes`/);
+    assert.match(c.text, /## Resources\n\n- `kit:\/\/server\/about`: .*\n- `note:\/\/\{id\}`: /);
     // Only what this caller can use: no signed-in or admin tools for an anonymous reader.
     for (const hidden of ['audit_log', 'revoke_connection', 'create_note', 'review_my_notes'])
       assert.doesNotMatch(c.text, new RegExp(hidden));
@@ -63,6 +64,25 @@ describe('resources', () => {
     assert.match(text, /`create_note`/);
     assert.match(text, /`review_my_notes`/);
     assert.doesNotMatch(text, /audit_log/);
+  });
+
+  it("leave out a resource the caller can't read", async () => {
+    const hidden = {
+      name: 'test_admin_doc',
+      uri: 'kit://test/admin',
+      title: 'Admin',
+      description: 'Admins only.',
+      mimeType: 'text/plain',
+      access: (u: { roles: string[] }) => u.roles.includes('admin'),
+      read: async () => ({ text: '' }),
+    };
+    RESOURCES.push(hidden);
+    try {
+      const text = (await read(setup(), 'kit://server/about')).body.result.contents[0].text as string;
+      assert.doesNotMatch(text, /kit:\/\/test\/admin/);
+    } finally {
+      RESOURCES.splice(RESOURCES.indexOf(hidden), 1);
+    }
   });
 
   it('refuse a hidden resource even when a public template also fits its URI, and record the refusal', async () => {

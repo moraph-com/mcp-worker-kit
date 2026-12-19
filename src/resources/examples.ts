@@ -2,9 +2,9 @@
  * @file Example resources. Replace them with your own, or leave both lists empty: the server then doesn't offer
  * resources at all.
  *
- * - `kit://server/about` (public): a short description of the server, built from the tools and prompts this caller
- *   may use (`toolsFor`, `promptsFor`), so an assistant can read what the server is for. It never names a tool the
- *   caller can't see.
+ * - `kit://server/about` (public): a short description of the server, built from the tools, prompts and resources
+ *   this caller may use (`toolsFor`, `promptsFor`, `resourcesFor`), so an assistant can read what the server is for. It
+ *   never names anything the caller can't see.
  * - `note://{id}` (public): one note in full, by the id `search_notes` returns. Like `search_notes`, anyone can read a
  *   public note and a signed-in person can also read their own. Someone else's private note is "not found".
  */
@@ -22,11 +22,16 @@ export const EXAMPLE_RESOURCES: Resource[] = [
     access: 'public',
     async read(c) {
       // Imported when read, not at startup: mcp.ts imports this file, so a static import would be a cycle.
-      const { promptsFor, toolsFor } = await import('../mcp.ts');
+      const { promptsFor, resourcesFor, toolsFor } = await import('../mcp.ts');
       const list = (items: { name: string; description: string }[]) =>
         items.map((i) => `- \`${i.name}\`: ${i.description}`).join('\n');
+      const { resources, templates } = resourcesFor(c.user);
+      const readable = [
+        ...resources.map((r) => ({ name: r.uri, description: r.description })),
+        ...templates.map((t) => ({ name: t.uriTemplate, description: t.description })),
+      ];
       return {
-        text: `# ${SERVER.title}\n\nA Model Context Protocol server (version ${SERVER.version}).\n\n## Tools\n\n${list(toolsFor(c.user, c.scopes))}\n\n## Prompts\n\n${list(promptsFor(c.user)) || 'None.'}\n\nTools and prompts you can't use aren't offered to you. Every tool call is recorded, never its contents.\n`,
+        text: `# ${SERVER.title}\n\nA Model Context Protocol server (version ${SERVER.version}).\n\n## Tools\n\n${list(toolsFor(c.user, c.scopes))}\n\n## Prompts\n\n${list(promptsFor(c.user)) || 'None.'}\n\n## Resources\n\n${list(readable) || 'None.'}\n\nTools, prompts and resources you can't use aren't offered to you. Every tool call is recorded, never its contents.\n`,
       };
     },
   },

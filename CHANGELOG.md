@@ -37,6 +37,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `kit://server/about` also lists the resources and templates the caller can read, so an assistant learns about
+  `note://{id}` from the same place as the tools and prompts.
 - `test/formats.test.ts` checks the kit's copy of each format against ajv-formats itself (as the SDK client uses it)
   on 60 sample values, so the two can't drift apart unnoticed.
 - The argument and result checker understands `const`, `exclusiveMinimum`/`exclusiveMaximum`, `pattern` and `format`
