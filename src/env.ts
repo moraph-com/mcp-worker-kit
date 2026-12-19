@@ -64,8 +64,9 @@ export interface Env {
   ALLOWED_ORIGINS?: string;
 
   /**
-   * Optional Workers Rate Limiting binding. When it's bound, every anonymous endpoint (`/public`,
-   * `/oauth/register`, `/oauth/authorize`, `/oauth/token`, `/oauth/revoke`) is limited per network. The binding is
+   * Optional Workers Rate Limiting binding. When it's bound, every anonymous endpoint (`/public`, `/oauth/register`,
+   * `/oauth/authorize`, `/oauth/token`, `/oauth/revoke` and `/oidc/*`) is limited per network, and signed-in `/mcp`
+   * requests per connection (`ANONYMOUS` and `withinRateLimit` in `index.ts`). The binding is
    * commented out in `wrangler.jsonc`, which explains when to turn it on.
    */
   RATE_LIMITER?: RateLimit;
