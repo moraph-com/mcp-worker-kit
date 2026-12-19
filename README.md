@@ -193,6 +193,10 @@ This repository is a template: each adopter deploys it to their own Cloudflare a
 
 - CI (`.github/workflows/ci.yml`) runs on pushes to `main` and on pull requests: typecheck, lint, format check and tests on Node 22 and 24, then bundles the Worker with `wrangler deploy --dry-run`, and on Node 24 runs `npm run test:workerd` (the smoke check and the official MCP SDK client against the Worker in Cloudflare's runtime). On pull requests it also refuses commits that carry AI co-author or "Generated with" lines. CI does not deploy.
 - Releases are tagged `vX.Y.Z` and recorded in [CHANGELOG.md](CHANGELOG.md) (Keep a Changelog, Semantic Versioning).
+- **Upgrading your copy:** merge the new release tag into your copy, read the release's "Upgrading from" notes in
+  [CHANGELOG.md](CHANGELOG.md) for anything your own tools, prompts or resources need, then run `npm install`,
+  `npm run check`, `npm run db:migrate` (a no-op when there's no new migration) and `npm run deploy`. Before 1.0 a minor
+  release may change what the server accepts; the notes say what.
 - This README covers the kit and its tagged releases only; it does not describe how any particular deployment, such as [mcp.moraph.com](https://mcp.moraph.com), is built.
 
 ## Project management
