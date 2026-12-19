@@ -90,6 +90,39 @@ describe('dynamic client registration', () => {
     assert.match(String(row.secret_hash), /^[0-9a-f]{64}$/);
   });
 
+  it('refuses malformed metadata and stores nothing', async () => {
+    const k = setup();
+    const register = (body: string) =>
+      k.call('/oauth/register', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    const cases: [string, string][] = [
+      ['{not json', 'invalid_client_metadata'],
+      ['[1,2]', 'invalid_client_metadata'],
+      ['null', 'invalid_client_metadata'],
+      [JSON.stringify({}), 'invalid_redirect_uri'],
+      [JSON.stringify({ redirect_uris: [] }), 'invalid_redirect_uri'],
+      [
+        JSON.stringify({ redirect_uris: Array.from({ length: 11 }, (_, i) => `https://a.example/${i}`) }),
+        'invalid_redirect_uri',
+      ],
+      [JSON.stringify({ redirect_uris: [`https://a.example/${'x'.repeat(500)}`] }), 'invalid_redirect_uri'],
+      [
+        JSON.stringify({ redirect_uris: [REDIRECT], token_endpoint_auth_method: 'private_key_jwt' }),
+        'invalid_client_metadata',
+      ],
+      [JSON.stringify({ redirect_uris: [REDIRECT], token_endpoint_auth_method: 5 }), 'invalid_client_metadata'],
+      [JSON.stringify({ redirect_uris: [REDIRECT], grant_types: ['client_credentials'] }), 'invalid_client_metadata'],
+      [JSON.stringify({ redirect_uris: [REDIRECT], grant_types: 'authorization_code' }), 'invalid_client_metadata'],
+    ];
+    for (const [body, error] of cases) {
+      const res = await register(body);
+      assert.equal(res.status, 400, body.slice(0, 80));
+      assert.equal(((await res.json()) as { error: string }).error, error, body.slice(0, 80));
+    }
+    assert.equal(k.rows('SELECT COUNT(*) AS n FROM oauth_clients')[0].n, 0);
+    // The grants the server supports are accepted when listed.
+    assert.ok((await registerClient(k, { grant_types: ['authorization_code', 'refresh_token'] })).client_id);
+  });
+
   it('rate-limits registrations per network', async () => {
     const k = setup();
     for (let i = 0; i < 30; i++) await registerClient(k);
