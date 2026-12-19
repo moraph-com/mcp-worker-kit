@@ -19,6 +19,7 @@ describe('JSON-RPC over Streamable HTTP', () => {
     assert.equal(r.body.result.protocolVersion, '2025-06-18');
     assert.equal(r.body.result.serverInfo.name, 'mcp-worker-kit');
     assert.match(r.body.result.instructions, /public information only/);
+    assert.match(r.body.result.instructions, /kit:\/\/server\/about/);
   });
 
   it('falls back to the newest protocol version', async () => {

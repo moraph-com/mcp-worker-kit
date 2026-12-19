@@ -37,6 +37,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The `instructions` sent on `initialize` point assistants to `kit://server/about` when the caller can read it, so
+  they find the list of what's available.
 - `kit://server/about` also lists the resources and templates the caller can read, so an assistant learns about
   `note://{id}` from the same place as the tools and prompts.
 - `test/formats.test.ts` checks the kit's copy of each format against ajv-formats itself (as the SDK client uses it)
