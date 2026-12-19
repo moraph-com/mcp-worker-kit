@@ -408,6 +408,52 @@ describe('OpenID Connect sign-in', () => {
   });
 });
 
+describe('OpenID Connect provider outages', () => {
+  /** Wraps the fake provider so the URLs ending in `broken` fail as a network error would. */
+  const failing = (...broken: string[]) => {
+    const working = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (broken.some((b) => String(input).endsWith(b))) throw new Error('provider down');
+      return working(input, init);
+    }) as typeof fetch;
+  };
+
+  it("shows a 502 page when the provider's token endpoint can't be reached", async () => {
+    const k = setup(VARS);
+    const { at, stateCookie } = await startSignIn(k);
+    failing('/token');
+    const res = await callback(k, at.searchParams.get('state')!, stateCookie);
+    assert.equal(res.status, 502);
+    assert.match(await res.text(), /didn.t accept this sign-in/);
+  });
+
+  it("answers 503 when the signing keys can't be fetched and none are cached", async () => {
+    const k = setup(VARS);
+    const { at, stateCookie } = await startSignIn(k);
+    failing('/keys');
+    const res = await callback(k, at.searchParams.get('state')!, stateCookie);
+    assert.equal(res.status, 503);
+  });
+
+  it('answers 503 at once, without asking the provider again, right after discovery failed', async () => {
+    const k = setup(VARS);
+    let asked = 0;
+    const working = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/.well-known/openid-configuration')) {
+        asked++;
+        throw new Error('provider down');
+      }
+      return working(input, init);
+    }) as typeof fetch;
+    for (let i = 0; i < 2; i++) {
+      const res = await k.call('/oidc/login?next=/', { headers: { cookie: await pendingRequest(k) } });
+      assert.equal(res.status, 503, `attempt ${i + 1}`);
+    }
+    assert.equal(asked, 1, 'the second attempt within the refetch window did not ask again');
+  });
+});
+
 describe('OpenID Connect allowlist and edge cases', () => {
   const env = (extra: Partial<Env> = {}) => ({ ...VARS, ...extra }) as Env;
 
