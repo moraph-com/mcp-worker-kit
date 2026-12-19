@@ -419,8 +419,10 @@ export const listInvoices: Tool = {
   scope. `toolsFor()` in `src/mcp.ts` is the only place that decision is made, and `tools/call` uses the same check.
   (A write tool with `access: 'public'` is offered on `/public`. Use that only for something like a contact form.)
 - `inputSchema` is enforced before `run` (`src/tools/validate.ts`): types, `required`, `additionalProperties: false`,
-  `enum`, lengths, ranges and array items. Other keywords such as `format` and `pattern` are passed to clients but not
-  checked, so check those in `run` if they matter.
+  `enum`, `const`, lengths, `pattern`, ranges (inclusive and exclusive), array items, and `format` for `date-time`,
+  `date`, `email`, `uri` and `uuid`. Other keywords such as `oneOf` or other formats are passed to clients but not
+  checked, so check those in `run` if they matter. A `pattern` runs on what the caller sends: keep it simple and set a
+  `maxLength` with it. An invalid one stops the Worker from starting.
 - `outputSchema` is optional. It tells clients the shape of what `run` returns, so they can rely on the fields of
   `structuredContent` (see `server_time`, `search_notes` and `create_note`). When a tool has one, every result is checked against it, as the MCP
   specification requires. A result that doesn't fit is a bug in the tool: the assistant gets the generic failure
