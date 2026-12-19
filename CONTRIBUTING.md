@@ -11,13 +11,18 @@ Thanks for helping. Issues and pull requests are welcome.
 
 ```sh
 npm install
-npm run check      # typecheck, lint, format check and tests: what CI runs
+npm run check      # typecheck, lint, format check and tests
 npm run format     # fix formatting with Prettier
 ```
 
-Before a release, or after changing a migration or a dependency, also run `npm run test:workerd`: it runs the smoke
-check and the official MCP SDK client against the Worker in Cloudflare's runtime with a fresh, fully migrated local
-database.
+CI runs `npm run check` on Node 22 and 24, and on Node 24 also bundles the Worker (`npx wrangler deploy --dry-run`)
+and runs `npm run test:workerd`: the smoke check and the official MCP SDK client, signed out and through the OAuth
+sign-in, against the Worker in Cloudflare's runtime with a fresh, fully migrated local database. Run that yourself
+after changing a migration, a dependency or anything the Worker does at runtime. A separate CI job refuses commits
+that carry an AI `Co-Authored-By` or "Generated with" line.
+
+Add a line for your change under `## [Unreleased]` in `CHANGELOG.md`, and link the issue it closes with `Closes #n` in
+the pull request, so merging moves the issue to Done.
 
 Node 22.18 or later runs the TypeScript tests directly. No build step is needed. The README's TypeScript examples are
 type-checked too (`test/readme.test.ts`), so update them when you rename something they use.
