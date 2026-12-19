@@ -126,21 +126,32 @@ export async function smoke(base: string, doFetch: Fetch = fetch): Promise<Check
     capabilities = (r.capabilities as Record<string, unknown>) ?? {};
     return `${info?.name ?? '?'} ${info?.version ?? '?'}, protocol ${String(r.protocolVersion)}, offers ${Object.keys(capabilities).join(', ')}`;
   });
+  /** Every item of a list, following nextCursor across pages (MCP pagination), at most 50 pages. */
+  const all = async (method: string, key: string): Promise<unknown[]> => {
+    const items: unknown[] = [];
+    let cursor: unknown;
+    for (let page = 0; page < 50; page++) {
+      const r = await rpc(method, cursor ? { cursor } : {});
+      expect(Array.isArray(r[key]), `${method} returned no list`);
+      items.push(...(r[key] as unknown[]));
+      cursor = r.nextCursor;
+      if (!cursor) return items;
+    }
+    throw new Error(`${method} still had more pages after 50`);
+  };
   await check('Public tools', async () => {
-    const tools = (await rpc('tools/list')).tools as { name: string }[];
+    const tools = (await all('tools/list', 'tools')) as { name: string }[];
     expect(Array.isArray(tools), 'tools/list returned no list');
     return tools.length ? tools.map((t) => t.name).join(', ') : 'none (that can be right: no tool is public)';
   });
   if (capabilities.resources)
     await check('Public resources', async () => {
-      const r = await rpc('resources/list');
-      const t = await rpc('resources/templates/list');
-      return `${count((r.resources as unknown[]).length, 'resource')}, ${count((t.resourceTemplates as unknown[]).length, 'template')}`;
+      const r = await all('resources/list', 'resources');
+      const t = await all('resources/templates/list', 'resourceTemplates');
+      return `${count(r.length, 'resource')}, ${count(t.length, 'template')}`;
     });
   if (capabilities.prompts)
-    await check('Public prompts', async () =>
-      count(((await rpc('prompts/list')).prompts as unknown[]).length, 'prompt'),
-    );
+    await check('Public prompts', async () => count((await all('prompts/list', 'prompts')).length, 'prompt'));
   await check('Database answers', async () => {
     // A well-formed client id that was never registered: the server must look it up in D1 and say it's unknown (400).
     // A missing database binding, a wrong database_id or tables that were never created make that lookup fail (500).
