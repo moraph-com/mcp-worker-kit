@@ -581,6 +581,10 @@ day's run removes what this one didn't.
 - Refresh-token reuse ends the connection with no grace period. That's strict rotation (RFC 9700 §4.14.2): a client that
   loses a refresh response has to connect again.
 - Resources can't be subscribed to.
+- `tools/list`, `prompts/list` and the resource lists are sent whole, without pages (`nextCursor`). That suits the
+  dozens of items a server usually has. A client that asks for a page with a `cursor` gets the whole list.
+- The argument and result checker covers the part of JSON Schema tools usually need ([Adding tools](#adding-tools)).
+  Other keywords, such as `oneOf`, are passed to clients but not checked.
 - Registration is open to any client (that's how MCP clients connect), so the per-network limits are the main protection.
   Hosted assistants register from their providers' servers, so many of your users can share one "network". Raise
   `REGISTRATIONS_PER_HOUR` for a large rollout. Turn on `RATE_LIMITER`, or put Cloudflare WAF rate limiting in front, if

@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { TOOLS, toolProblem } from '../src/tools/index.ts';
 import type { Tool } from '../src/tools/types.ts';
+import { mcp, setup } from './helpers.ts';
 
 const tool = (extra: Partial<Tool>): Tool => ({
   name: 'test_tool',
@@ -49,5 +50,22 @@ describe('toolProblem', () => {
       tool({ outputSchema: { type: 'object', anyOf: [{ pattern: '(' }] } }),
     ];
     for (const t of bad) assert.ok(toolProblem(t), JSON.stringify(t.annotations ?? t.name));
+  });
+});
+
+describe('lists', () => {
+  it('are sent whole: a cursor gets the same list and no nextCursor', async () => {
+    const k = setup();
+    for (const [method, key] of [
+      ['tools/list', 'tools'],
+      ['prompts/list', 'prompts'],
+      ['resources/list', 'resources'],
+      ['resources/templates/list', 'resourceTemplates'],
+    ]) {
+      const whole = (await mcp(k, '/public', method)).body.result;
+      const paged = (await mcp(k, '/public', method, { cursor: 'abc' })).body.result;
+      assert.deepEqual(paged[key], whole[key], method);
+      assert.equal(paged.nextCursor, undefined, method);
+    }
   });
 });
