@@ -7,6 +7,7 @@
 import { CONNECTION_TOOLS, EXAMPLE_TOOLS } from './examples.ts';
 import { iconProblem } from '../icons.ts';
 import type { Tool } from './types.ts';
+import { schemaProblem } from './validate.ts';
 
 /** Every tool, in the order `tools/list` shows them (after filtering by `toolsFor`). */
 export const TOOLS: Tool[] = [...EXAMPLE_TOOLS, ...CONNECTION_TOOLS];
@@ -22,6 +23,10 @@ export function toolProblem(t: Tool): string | null {
   if (icon) return `Tool ${t.name}: ${icon}`;
   // MCP: an output schema describes structuredContent, which is always a JSON object.
   if (t.outputSchema && t.outputSchema.type !== 'object') return `Tool ${t.name}: outputSchema must have type "object"`;
+  const schema =
+    schemaProblem(t.inputSchema, 'inputSchema') ??
+    (t.outputSchema ? schemaProblem(t.outputSchema, 'outputSchema') : null);
+  if (schema) return `Tool ${t.name}: ${schema}`;
   // Checked as clients will get them: the JSON that's sent, not the object (a toJSON could differ from it).
   const sent: unknown = t.annotations === undefined ? {} : JSON.parse(JSON.stringify(t.annotations) ?? 'null');
   if (typeof sent !== 'object' || sent === null || Array.isArray(sent))

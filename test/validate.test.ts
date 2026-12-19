@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { str } from '../src/tools/types.ts';
-import { check, type Schema } from '../src/tools/validate.ts';
+import { check, isDate, isDateTime, schemaProblem, type Schema } from '../src/tools/validate.ts';
 import { network, safeNext } from '../src/util.ts';
 
 describe('argument checking (validate.ts)', () => {
@@ -26,7 +26,7 @@ describe('argument checking (validate.ts)', () => {
     { n: 1 },
     { n: 5, x: 1.5, kind: 'a', tags: ['abc'], maybe: null },
     { n: 2, x: 3, maybe: 's' },
-    { n: 3, free: 'not checked' },
+    { n: 3, free: 'ada@example.com' },
   ];
   for (const v of ok) it(`accepts ${JSON.stringify(v)}`, () => assert.equal(check(v, s), null));
 
@@ -53,6 +53,69 @@ describe('argument checking (validate.ts)', () => {
 
   it('counts characters, not UTF-16 units', () => {
     assert.equal(check('😀😀😀', { type: 'string', maxLength: 3 }), null);
+  });
+});
+
+describe('argument checking: const, exclusive bounds, pattern and format', () => {
+  it('checks const, including objects and arrays', () => {
+    assert.equal(check('a', { const: 'a' }), null);
+    assert.match(String(check('b', { const: 'a' })), /must be "a"/);
+    assert.equal(check({ x: [1, { y: null }] }, { const: { x: [1, { y: null }] } }), null);
+    assert.ok(check({ x: [1] }, { const: { x: [1, 2] } }));
+    assert.ok(check([1], { const: { 0: 1 } }));
+    assert.equal(check(null, { const: null }), null);
+  });
+
+  it('checks exclusive bounds', () => {
+    assert.equal(check(1, { exclusiveMinimum: 0, exclusiveMaximum: 2 }), null);
+    assert.match(String(check(0, { exclusiveMinimum: 0 })), /more than 0/);
+    assert.match(String(check(2, { exclusiveMaximum: 2 })), /less than 2/);
+  });
+
+  it('checks pattern in Unicode mode, anywhere unless anchored, without quoting the pattern', () => {
+    assert.equal(check('INV-0042', { pattern: '^INV-\\d{4}$' }), null);
+    assert.equal(check('x INV-1 y', { pattern: 'INV-\\d' }), null);
+    assert.equal(check('😀', { pattern: '^.$' }), null);
+    assert.equal(check('INV-42', { pattern: '^INV-\\d{4}$' }), "arguments isn't in the expected form.");
+  });
+
+  it('checks the formats it knows and passes others through', () => {
+    const ok: [string, string][] = [
+      ['date-time', '2026-12-20T09:30:00Z'],
+      ['date-time', '2024-02-29T23:59:59.5-05:30'],
+      ['date', '2024-02-29'],
+      ['email', 'ada@example.com'],
+      ['uri', 'https://example.com/a?b=c'],
+      ['uri', 'note://abc'],
+      ['uuid', '123e4567-e89b-12d3-a456-426614174000'],
+      ['hostname', 'anything goes'],
+    ];
+    for (const [format, v] of ok) assert.equal(check(v, { type: 'string', format }), null, `${format} ${v}`);
+    const bad: [string, string][] = [
+      ['date-time', '2026-02-30T00:00:00Z'],
+      ['date-time', '2026-12-20t09:30:00z'],
+      ['date-time', '2026-12-20T09:30:00'],
+      ['date-time', '2026-12-20T24:00:00Z'],
+      ['date', '2025-02-29'],
+      ['date', '2026-1-1'],
+      ['email', 'ada at example.com'],
+      ['uri', '/relative/path'],
+      ['uri', 'not a uri'],
+      ['uuid', '123e4567e89b12d3a456426614174000'],
+    ];
+    for (const [format, v] of bad) assert.ok(check(v, { type: 'string', format }), `${format} ${v}`);
+    assert.equal(check(5, { format: 'date' }), null, 'formats apply to strings only');
+    assert.ok(isDate('2000-02-29') && !isDate('1900-02-29') && isDateTime('1999-12-31T23:59:59+14:00'));
+  });
+
+  it('refuses at startup a pattern that is not a valid regular expression, however deep', () => {
+    assert.equal(schemaProblem({ type: 'string', pattern: '^a+$' }), null);
+    assert.match(
+      String(schemaProblem({ properties: { id: { pattern: '(' } } }, 'inputSchema')),
+      /inputSchema\.id: pattern/,
+    );
+    assert.ok(schemaProblem({ items: { pattern: '[' } }));
+    assert.ok(schemaProblem({ pattern: 5 as never }));
   });
 });
 

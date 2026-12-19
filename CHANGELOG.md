@@ -31,6 +31,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- The argument and result checker understands `const`, `exclusiveMinimum`/`exclusiveMaximum`, `pattern` and `format`
+  (`date-time`, `date`, `email`, `uri`, `uuid`), which it used to pass on unchecked. A result whose `date-time` the
+  official SDK would refuse is now caught on the server. An invalid `pattern` stops the Worker from starting.
 - A write tool that says `readOnlyHint: true`, which a client could run without asking the person, stops the Worker
   from starting, as does an unknown or non-boolean tool hint. The checks are in `toolProblem` (`src/tools/index.ts`).
 - Resources and templates can carry annotations (`audience`, `priority`, `lastModified`), and a fixed resource its

@@ -20,6 +20,7 @@ import type { Completer } from '../completions.ts';
 import type { Icon } from '../icons.ts';
 import type { User } from '../identity.ts';
 import type { ToolContext } from '../tools/types.ts';
+import { isDateTime } from '../tools/validate.ts';
 
 /** What reading a resource gives: its text, or its bytes ({@link ResourceBlob}), and its media type. */
 export type ResourceContents = ResourceText | ResourceBlob;
@@ -63,21 +64,6 @@ export interface ResourceAnnotations {
   audience?: ('user' | 'assistant')[];
   priority?: number;
   lastModified?: string;
-}
-
-/**
- * Whether `s` is a real ISO 8601 date and time with an offset (`2026-12-20T09:30:00Z`, `…+11:00`), as clients check
- * it. `Date.parse` alone isn't enough: it rolls 30 February over to 2 March and hour 24 over to the next day.
- */
-function isDateTime(s: unknown): boolean {
-  const m =
-    typeof s === 'string' && /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))$/.exec(s);
-  if (!m) return false;
-  const [y, mo, d, h, mi, sec] = m.slice(1, 7).map(Number) as [number, number, number, number, number, number];
-  const date = new Date(Date.UTC(y, mo - 1, d));
-  const realDay = date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
-  const offsetOk = m[8] === 'Z' || (Number(m[9]) <= 23 && Number(m[10]) <= 59);
-  return realDay && h <= 23 && mi <= 59 && sec <= 59 && offsetOk;
 }
 
 /** Why resource annotations or a size can't be sent, or null if they can. Checked at startup (`resources/index.ts`). */
