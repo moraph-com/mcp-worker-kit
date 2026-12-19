@@ -30,6 +30,33 @@ describe('connections page', () => {
     assert.equal(res.headers.get('location'), `/dev/login?next=${encodeURIComponent(CONNECTIONS_PATH)}`);
   });
 
+  it('explains itself when there is no sign-in to send the person to', async () => {
+    const none = await setup({}).call(CONNECTIONS_PATH);
+    assert.match(await none.text(), /Sign-in isn.t set up on this server/);
+    // Under Cloudflare Access the person arrives signed in or not at all: no login page of our own to send them to.
+    const access = await setup({ ACCESS_TEAM_DOMAIN: 'team.cloudflareaccess.com', ACCESS_AUD: 'aud' }).call(
+      CONNECTIONS_PATH,
+    );
+    assert.match(await access.text(), /You aren.t signed in/);
+  });
+
+  it('answers 503 with Retry-After when sign-in can’t be checked just now', async () => {
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      throw new Error('Access is down');
+    }) as typeof fetch;
+    try {
+      const k = setup({ ACCESS_TEAM_DOMAIN: 'team-503.cloudflareaccess.com', ACCESS_AUD: 'aud' });
+      const header = btoa(JSON.stringify({ alg: 'RS256', kid: 'k1' })).replace(/=+$/, '');
+      const res = await k.call(CONNECTIONS_PATH, { headers: { 'cf-access-jwt-assertion': `${header}.e30.c2ln` } });
+      assert.equal(res.status, 503);
+      assert.equal(res.headers.get('retry-after'), '60');
+      assert.match(await res.text(), /couldn.t be checked just now/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
   it('lists only the signed-in person’s live connections', async () => {
     const k = setup();
     await connect(k, { name: 'Alice', write: true });
