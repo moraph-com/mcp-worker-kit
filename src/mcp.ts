@@ -176,19 +176,26 @@ async function readResource(c: ToolContext, uri: string): Promise<object> {
 
 /**
  * One page of a list (MCP pagination): at most {@link LIST_PAGE_SIZE} items from where `cursor` says, and a
- * `nextCursor` when more remain. Cursors are opaque to clients; here one is `p` and the index of the page's first item.
- * Each list is in a fixed order for a given caller, so a page continues where the last one stopped. A cursor this server
- * didn't give gets -32602, as the spec asks.
+ * `nextCursor` when more remain. Cursors are opaque to clients; here one names the last item already sent (`a:<name>`).
+ * A page resumes at the first item the caller can see that comes after that item in `order`, the full list in its
+ * fixed order. So if what the caller may see changes between pages (a connection gains the `write` scope, a role is
+ * removed), the listing carries on from the same place instead of skipping or repeating items by position. A cursor
+ * naming no item in the list gets -32602, as the spec asks; a missing or null one means the first page.
  */
-function paged(id: Id, key: string, items: object[], cursor: unknown): object {
+function paged(id: Id, key: string, items: { name: string }[], order: string[], cursor: unknown): object {
   let start = 0;
-  if (cursor !== undefined) {
-    const n = typeof cursor === 'string' && /^p[1-9]\d{0,8}$/.test(cursor) ? Number(cursor.slice(1)) : NaN;
-    if (!(n <= items.length)) return rpcError(id, INVALID_PARAMS, 'Invalid cursor.');
-    start = n;
+  if (cursor !== undefined && cursor !== null) {
+    const at = typeof cursor === 'string' && cursor.startsWith('a:') ? order.indexOf(cursor.slice(2)) : -1;
+    if (at < 0) return rpcError(id, INVALID_PARAMS, 'Invalid cursor.');
+    const position = new Map(order.map((name, i) => [name, i]));
+    start = items.findIndex((x) => (position.get(x.name) ?? -1) > at);
+    if (start < 0) start = items.length;
   }
   const end = start + LIST_PAGE_SIZE;
-  return result(id, { [key]: items.slice(start, end), ...(end < items.length ? { nextCursor: `p${end}` } : {}) });
+  return result(id, {
+    [key]: items.slice(start, end),
+    ...(end < items.length ? { nextCursor: `a:${items[end - 1].name}` } : {}),
+  });
 }
 
 /**
@@ -481,7 +488,13 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
     case 'ping':
       return result(id, {});
     case 'tools/list':
-      return paged(id, 'tools', toolsFor(c.user, c.scopes).map(listed), params.cursor);
+      return paged(
+        id,
+        'tools',
+        toolsFor(c.user, c.scopes).map(listed),
+        TOOLS.map((t) => t.name),
+        params.cursor,
+      );
     case 'tools/call': {
       if (typeof params.name !== 'string') return rpcError(id, INVALID_PARAMS, 'name must be text.');
       const t = TOOLS.find((x) => x.name === params.name);
@@ -498,9 +511,21 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
       return result(id, await call(c, t, params.arguments ?? {}));
     }
     case 'resources/list':
-      return paged(id, 'resources', resourcesFor(c.user).resources.map(listedResource), params.cursor);
+      return paged(
+        id,
+        'resources',
+        resourcesFor(c.user).resources.map(listedResource),
+        RESOURCES.map((r) => r.name),
+        params.cursor,
+      );
     case 'resources/templates/list':
-      return paged(id, 'resourceTemplates', resourcesFor(c.user).templates.map(listedTemplate), params.cursor);
+      return paged(
+        id,
+        'resourceTemplates',
+        resourcesFor(c.user).templates.map(listedTemplate),
+        RESOURCE_TEMPLATES.map((t) => t.name),
+        params.cursor,
+      );
     case 'completion/complete':
       return complete(c, id, params);
     case 'resources/read': {
@@ -518,7 +543,13 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
       return result(id, out);
     }
     case 'prompts/list':
-      return paged(id, 'prompts', promptsFor(c.user).map(listedPrompt), params.cursor);
+      return paged(
+        id,
+        'prompts',
+        promptsFor(c.user).map(listedPrompt),
+        PROMPTS.map((p) => p.name),
+        params.cursor,
+      );
     case 'prompts/get': {
       // A hidden prompt gets the same answer as one that doesn't exist, so its name gives nothing away.
       if (typeof params.name !== 'string') return rpcError(id, INVALID_PARAMS, 'name must be text.');

@@ -5,11 +5,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { LIST_PAGE_SIZE } from '../src/config.ts';
-import { promptsFor } from '../src/mcp.ts';
+import { promptsFor, resourcesFor, toolsFor } from '../src/mcp.ts';
 import { PROMPTS } from '../src/prompts/index.ts';
+import { RESOURCES } from '../src/resources/index.ts';
 import { TOOLS, toolProblem } from '../src/tools/index.ts';
 import type { Tool } from '../src/tools/types.ts';
-import { mcp, setup } from './helpers.ts';
+import { connect, mcp, setup, type Kit } from './helpers.ts';
 
 const tool = (extra: Partial<Tool>): Tool => ({
   name: 'test_tool',
@@ -57,55 +58,120 @@ describe('toolProblem', () => {
 });
 
 describe('lists', () => {
-  it('fit on one page when short, with no nextCursor', async () => {
+  const METHODS = [
+    ['tools/list', 'tools'],
+    ['prompts/list', 'prompts'],
+    ['resources/list', 'resources'],
+    ['resources/templates/list', 'resourceTemplates'],
+  ] as const;
+
+  /** Every page of a list, at most 20 pages, so broken paging fails instead of looping forever. */
+  async function pages(k: Kit, method: string, key: string, token?: string) {
+    const names: string[][] = [];
+    let cursor: string | undefined;
+    do {
+      const r = (await mcp(k, token ? '/mcp' : '/public', method, cursor ? { cursor } : {}, token)).body.result;
+      names.push(r[key].map((x: { name: string }) => x.name));
+      cursor = r.nextCursor;
+      assert.ok(names.length < 20, `${method} kept giving a nextCursor`);
+    } while (cursor);
+    return names;
+  }
+
+  it('fit on one page when short, with no nextCursor, and take a null cursor as the first page', async () => {
     const k = setup();
-    for (const [method, key] of [
-      ['tools/list', 'tools'],
-      ['prompts/list', 'prompts'],
-      ['resources/list', 'resources'],
-      ['resources/templates/list', 'resourceTemplates'],
-    ]) {
-      const r = (await mcp(k, '/public', method)).body.result;
-      assert.ok(Array.isArray(r[key]), method);
-      assert.equal(r.nextCursor, undefined, method);
+    for (const [method, key] of METHODS) {
+      assert.equal((await pages(k, method, key)).length, 1, method);
+      const r = (await mcp(k, '/public', method, { cursor: null })).body;
+      assert.ok(Array.isArray(r.result?.[key]), method);
     }
   });
 
-  it('come in pages of LIST_PAGE_SIZE when long, and every item once', async () => {
-    const extra = Array.from({ length: 2 * LIST_PAGE_SIZE + 50 }, (_, i) => ({
+  it('come in pages of LIST_PAGE_SIZE when long, every item once, with no empty page at an exact multiple', async () => {
+    const prompt = (i: number) => ({
       name: `test_page_${String(i).padStart(3, '0')}`,
       title: 'Page test',
       description: 'For paging.',
       access: 'public' as const,
       get: async () => [],
-    }));
-    PROMPTS.push(...extra);
+    });
+    const resource = (i: number) => ({
+      name: `test_res_${i}`,
+      uri: `kit://test/page/${i}`,
+      title: 'Page test',
+      description: 'For paging.',
+      mimeType: 'text/plain',
+      access: 'public' as const,
+      read: async () => ({ text: '' }),
+    });
+    const k = setup();
+    for (const extraCount of [2 * LIST_PAGE_SIZE + 50, 3 * LIST_PAGE_SIZE - promptsFor(null).length]) {
+      const extra = Array.from({ length: extraCount }, (_, i) => prompt(i));
+      PROMPTS.push(...extra);
+      try {
+        const whole = promptsFor(null).length; // what /public may see
+        const got = await pages(k, 'prompts/list', 'prompts');
+        assert.ok(got.every((p) => p.length <= LIST_PAGE_SIZE));
+        assert.equal(got.length, Math.ceil(whole / LIST_PAGE_SIZE), `${whole} prompts`);
+        assert.equal(new Set(got.flat()).size, whole);
+      } finally {
+        PROMPTS.splice(PROMPTS.indexOf(extra[0]!), extra.length);
+      }
+    }
+    const extra = Array.from({ length: LIST_PAGE_SIZE + 5 }, (_, i) => resource(i));
+    RESOURCES.push(...extra);
     try {
-      const k = setup();
-      const whole = promptsFor(null).length; // what /public may see
-      const names: string[] = [];
-      let cursor: string | undefined;
-      let pages = 0;
-      do {
-        const r = (await mcp(k, '/public', 'prompts/list', cursor ? { cursor } : {})).body.result;
-        assert.ok(r.prompts.length <= LIST_PAGE_SIZE);
-        names.push(...r.prompts.map((p: { name: string }) => p.name));
-        cursor = r.nextCursor;
-        pages++;
-      } while (cursor);
-      assert.equal(pages, Math.ceil(whole / LIST_PAGE_SIZE));
-      assert.equal(names.length, whole);
-      assert.equal(new Set(names).size, whole);
+      const got = await pages(k, 'resources/list', 'resources');
+      assert.equal(got.length, 2);
+      assert.equal(new Set(got.flat()).size, resourcesFor(null).resources.length);
     } finally {
-      PROMPTS.splice(PROMPTS.indexOf(extra[0]!), extra.length);
+      RESOURCES.splice(RESOURCES.indexOf(extra[0]!), extra.length);
     }
   });
 
-  it('refuse a cursor the server did not give', async () => {
-    const k = setup();
-    for (const cursor of ['abc', 'p0', 'p-1', 'p01', 'p999999', 5, null, '']) {
-      const r = await mcp(k, '/public', 'tools/list', { cursor });
-      assert.equal(r.body.error?.code, -32602, JSON.stringify(cursor));
+  it('carry on from the same place when what the caller may see changes between pages', async () => {
+    // Every third tool writes, so a read-only connection sees fewer: a positional cursor would skip or repeat.
+    const extra = Array.from({ length: 2 * LIST_PAGE_SIZE }, (_, i) => ({
+      name: `test_scope_${String(i).padStart(3, '0')}`,
+      title: 'Scope test',
+      description: 'For paging.',
+      inputSchema: { type: 'object' as const, properties: {} },
+      access: 'signed_in' as const,
+      ...(i % 3 === 0 ? { write: true } : {}),
+      run: async () => ({}),
+    }));
+    TOOLS.push(...extra);
+    try {
+      const k = setup();
+      const read = await connect(k, { name: 'Uma' });
+      const write = await connect(k, { name: 'Uma', write: true });
+      const first = (await mcp(k, '/mcp', 'tools/list', {}, read.access_token)).body.result;
+      const next = (await mcp(k, '/mcp', 'tools/list', { cursor: first.nextCursor }, write.access_token)).body.result;
+      const order = TOOLS.map((t) => t.name);
+      const seen = first.tools.map((t: { name: string }) => t.name);
+      const rest = next.tools.map((t: { name: string }) => t.name);
+      assert.ok(
+        rest.every((n: string) => !seen.includes(n)),
+        'no tool repeated',
+      );
+      // The second page starts with the write list's first tool after where the first page stopped, so a write tool
+      // between the last read tool sent and the next one isn't skipped.
+      const lastSeen = order.indexOf(seen.at(-1)!);
+      const expected = toolsFor({ id: 'x', name: 'Uma', email: null, roles: [] }, new Set(['read', 'write']))
+        .map((t) => t.name)
+        .find((n) => order.indexOf(n) > lastSeen);
+      assert.equal(rest[0], expected);
+    } finally {
+      TOOLS.splice(TOOLS.indexOf(extra[0]!), extra.length);
     }
+  });
+
+  it('refuse a cursor naming no item, on every list', async () => {
+    const k = setup();
+    for (const [method] of METHODS)
+      for (const cursor of ['abc', 'p100', 'a:', 'a:no_such_item', 'n:x', 5, '']) {
+        const r = await mcp(k, '/public', method, { cursor });
+        assert.equal(r.body.error?.code, -32602, `${method} ${JSON.stringify(cursor)}`);
+      }
   });
 });

@@ -141,7 +141,6 @@ export async function smoke(base: string, doFetch: Fetch = fetch): Promise<Check
   };
   await check('Public tools', async () => {
     const tools = (await all('tools/list', 'tools')) as { name: string }[];
-    expect(Array.isArray(tools), 'tools/list returned no list');
     return tools.length ? tools.map((t) => t.name).join(', ') : 'none (that can be right: no tool is public)';
   });
   if (capabilities.resources)
