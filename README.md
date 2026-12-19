@@ -456,7 +456,8 @@ export const weeklyReport: Prompt = {
 - The best prompts point the assistant at your tools, which then fetch data under their own rules. A prompt that reads
   data itself, like `review_my_notes`, must scope every query to `c.user`, exactly like a tool. Attach data with
   `userResource(uri, mimeType, text)`, an embedded resource the client shows as an attachment, rather than pasting it
-  into the request, which the client treats as the person's own words.
+  into the request, which the client treats as the person's own words. Give it a `Uint8Array` instead of text for
+  binary data such as a PDF, and share a picture with `userImage(bytes, mimeType)`. Bytes go out base64-encoded.
 - Give an argument a `complete` function and assistants suggest values while the person types
   (`completion/complete`). `fromList([...])` in `src/completions.ts` covers a fixed list. Completions run on every
   keystroke, so they aren't recorded in the audit trail: suggest only what the caller could read anyway.
@@ -557,7 +558,7 @@ day's run removes what this one didn't.
   message. Write tools are hidden from such connections anyway.
 - Refresh-token reuse ends the connection with no grace period. That's strict rotation (RFC 9700 §4.14.2): a client that
   loses a refresh response has to connect again.
-- Prompts are text only (no images or audio), and resources can't be subscribed to.
+- Prompts can't send audio, and resources can't be subscribed to.
 - Registration is open to any client (that's how MCP clients connect), so the per-network limits are the main protection.
   Hosted assistants register from their providers' servers, so many of your users can share one "network". Raise
   `REGISTRATIONS_PER_HOUR` for a large rollout. Turn on `RATE_LIMITER`, or put Cloudflare WAF rate limiting in front, if

@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { PROMPTS } from '../src/prompts/index.ts';
+import { userImage, userResource, userText } from '../src/prompts/types.ts';
 import { ToolError } from '../src/tools/types.ts';
 import { connect, mcp, setup } from './helpers.ts';
 
@@ -213,6 +214,56 @@ describe('prompts with their own rules', () => {
       assert.deepEqual(k.rows('SELECT tool, ok FROM tool_calls ORDER BY id'), [
         { tool: 'prompt:test_says_no', ok: 0 },
         { tool: 'prompt:test_breaks', ok: 0 },
+      ]);
+    });
+  });
+
+  it('send images and binary attachments base64-encoded, and text as before', async () => {
+    const png = new Uint8Array([137, 80, 78, 71]);
+    const pictures = {
+      name: 'test_pictures',
+      title: 'Pictures',
+      description: 'An image and two attachments.',
+      access: 'public' as const,
+      get: async () => [
+        userText('Look at these.'),
+        userImage(png, 'image/png'),
+        userResource('kit://test/doc', 'application/pdf', new Uint8Array([37, 80, 68, 70])),
+        userResource('kit://test/notes', 'text/plain', 'plain'),
+      ],
+    };
+    const wrong = {
+      name: 'test_wrong_bytes',
+      title: 'Wrong bytes',
+      description: 'Gives an array where bytes belong.',
+      access: 'public' as const,
+      get: async () => [
+        { role: 'user' as const, content: { type: 'image' as const, data: [1, 2] as never, mimeType: 'image/png' } },
+      ],
+    };
+    await withPrompts([pictures, wrong], async () => {
+      const k = setup();
+      const got = await mcp(k, '/public', 'prompts/get', { name: 'test_pictures' });
+      assert.deepEqual(got.body.result.messages, [
+        { role: 'user', content: { type: 'text', text: 'Look at these.' } },
+        { role: 'user', content: { type: 'image', data: 'iVBORw==', mimeType: 'image/png' } },
+        {
+          role: 'user',
+          content: {
+            type: 'resource',
+            resource: { uri: 'kit://test/doc', mimeType: 'application/pdf', blob: 'JVBERg==' },
+          },
+        },
+        {
+          role: 'user',
+          content: { type: 'resource', resource: { uri: 'kit://test/notes', mimeType: 'text/plain', text: 'plain' } },
+        },
+      ]);
+      const bad = await mcp(k, '/public', 'prompts/get', { name: 'test_wrong_bytes' });
+      assert.equal(bad.body.error.code, -32603);
+      assert.deepEqual(k.rows('SELECT tool, ok FROM tool_calls ORDER BY id'), [
+        { tool: 'prompt:test_pictures', ok: 1 },
+        { tool: 'prompt:test_wrong_bytes', ok: 0 },
       ]);
     });
   });
