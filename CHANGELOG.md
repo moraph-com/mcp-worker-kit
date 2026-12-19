@@ -26,6 +26,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Resources and templates can carry annotations (`audience`, `priority`, `lastModified`), and a fixed resource its
+  `size` in bytes, sent with the listings so clients can decide what to show or load. Checked when the Worker starts.
 - Icons (MCP 2025-11-25): tools, prompts, resources, templates and the server can each list `icons`, which clients
   that show icons put in their menus. Only `https:` and inline `data:image/` sources are accepted, checked when the
   Worker starts.

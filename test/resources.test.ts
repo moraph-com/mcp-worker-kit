@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { RESOURCE_TEMPLATES, RESOURCES } from '../src/resources/index.ts';
-import { base64, matchTemplate, templateProblem } from '../src/resources/types.ts';
+import { annotationsProblem, base64, matchTemplate, templateProblem } from '../src/resources/types.ts';
 import { ToolError } from '../src/tools/types.ts';
 import { connect, mcp, setup, type Kit } from './helpers.ts';
 
@@ -232,6 +232,79 @@ describe('resource audit trail', () => {
       );
     } finally {
       for (const r of added) RESOURCES.splice(RESOURCES.indexOf(r), 1);
+    }
+  });
+});
+
+describe('resource annotations', () => {
+  it('accept valid hints and sizes, and refuse malformed ones', () => {
+    assert.equal(annotationsProblem(undefined), null);
+    assert.equal(
+      annotationsProblem({ audience: ['user', 'assistant'], priority: 0.5, lastModified: '2026-12-20T09:30:00Z' }, 0),
+      null,
+    );
+    assert.equal(annotationsProblem({ priority: 1, lastModified: '2026-12-20T09:30:00.123+11:00' }, 1024), null);
+    const bad: [unknown, unknown?][] = [
+      [null],
+      [[]],
+      [{ audience: [] }],
+      [{ audience: ['user', 'user'] }],
+      [{ audience: ['system'] }],
+      [{ audience: 'user' }],
+      [{ priority: 2 }],
+      [{ priority: -0.1 }],
+      [{ priority: Number.NaN }],
+      [{ priority: '1' }],
+      [{ lastModified: '2026-12-20' }],
+      [{ lastModified: '2026-12-20T09:30:00' }],
+      [{ lastModified: '2026-13-45T09:30:00Z' }],
+      [{ tags: ['x'] }],
+      [undefined, -1],
+      [undefined, 1.5],
+      [undefined, '10'],
+    ];
+    for (const [a, size] of bad) assert.ok(annotationsProblem(a, size), JSON.stringify([a, size]));
+  });
+
+  it("are listed with the resource or template that has them, with a fixed resource's size", async () => {
+    const annotations = { audience: ['user' as const], priority: 0.8, lastModified: '2026-12-20T09:30:00Z' };
+    const common = {
+      title: 'Hinted',
+      description: 'Has hints.',
+      mimeType: 'text/plain',
+      access: 'public' as const,
+      annotations,
+    };
+    const resource = {
+      ...common,
+      name: 'test_hinted',
+      uri: 'kit://test/hinted',
+      size: 42,
+      read: async () => ({ text: '' }),
+    };
+    const template = { ...common, name: 'test_hinted_tpl', uriTemplate: 'hinted://{id}', read: async () => null };
+    RESOURCES.push(resource);
+    RESOURCE_TEMPLATES.push(template);
+    try {
+      const k = setup();
+      const listed = (await mcp(k, '/public', 'resources/list')).body.result.resources;
+      assert.deepEqual(
+        listed.find((r: { name: string }) => r.name === 'test_hinted'),
+        {
+          uri: 'kit://test/hinted',
+          name: 'test_hinted',
+          title: 'Hinted',
+          description: 'Has hints.',
+          mimeType: 'text/plain',
+          size: 42,
+          annotations,
+        },
+      );
+      const templates = (await mcp(k, '/public', 'resources/templates/list')).body.result.resourceTemplates;
+      assert.deepEqual(templates.find((t: { name: string }) => t.name === 'test_hinted_tpl').annotations, annotations);
+    } finally {
+      RESOURCES.splice(RESOURCES.indexOf(resource), 1);
+      RESOURCE_TEMPLATES.splice(RESOURCE_TEMPLATES.indexOf(template), 1);
     }
   });
 });

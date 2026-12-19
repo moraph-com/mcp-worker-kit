@@ -7,7 +7,7 @@
  */
 import { EXAMPLE_RESOURCES, EXAMPLE_TEMPLATES } from './examples.ts';
 import { iconProblem } from '../icons.ts';
-import { templateProblem, type Resource, type ResourceTemplate } from './types.ts';
+import { annotationsProblem, templateProblem, type Resource, type ResourceTemplate } from './types.ts';
 
 export const RESOURCES: Resource[] = [...EXAMPLE_RESOURCES];
 export const RESOURCE_TEMPLATES: ResourceTemplate[] = [...EXAMPLE_TEMPLATES];
@@ -23,6 +23,8 @@ for (const r of [...RESOURCES, ...RESOURCE_TEMPLATES]) {
   names.add(r.name);
   const icon = iconProblem(r.icons);
   if (icon) throw new Error(`Resource ${r.name}: ${icon}`);
+  const hints = annotationsProblem(r.annotations, 'uri' in r ? r.size : undefined);
+  if (hints) throw new Error(`Resource ${r.name}: ${hints}`);
   const uri = 'uri' in r ? r.uri : r.uriTemplate;
   if (!/^[a-z][a-z0-9+.-]*:\S+$/.test(uri)) throw new Error(`Resource ${r.name} has a malformed URI`);
   if (uris.has(uri)) throw new Error(`Two resources share ${uri}`);

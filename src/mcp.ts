@@ -265,6 +265,8 @@ const listedResource = (r: Resource) => ({
   ...withIcons(r.icons),
   description: r.description,
   mimeType: r.mimeType,
+  ...(r.size !== undefined ? { size: r.size } : {}),
+  ...(r.annotations ? { annotations: r.annotations } : {}),
 });
 const listedTemplate = (t: ResourceTemplate) => ({
   uriTemplate: t.uriTemplate,
@@ -273,6 +275,7 @@ const listedTemplate = (t: ResourceTemplate) => ({
   ...withIcons(t.icons),
   description: t.description,
   mimeType: t.mimeType,
+  ...(t.annotations ? { annotations: t.annotations } : {}),
 });
 const listedPrompt = (p: Prompt) => ({
   name: p.name,

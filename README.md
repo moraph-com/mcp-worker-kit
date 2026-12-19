@@ -504,6 +504,9 @@ export const invoice: ResourceTemplate = {
 - Each read and each refusal is recorded in the audit trail as `resource:<name>`, never with its URI.
 - `read` returns `{ text }` for text, or `{ blob }` with a `Uint8Array` for binary data such as an image or a PDF,
   which is sent base64-encoded. Either may also set `mimeType`, which replaces the resource's own for that read.
+- `annotations` (optional) tells clients who a resource is for and how much it matters:
+  `{ audience: ['user'], priority: 0.8, lastModified: '2026-12-20T09:30:00Z' }`. A fixed resource can also give its
+  `size` in bytes. Both are hints, sent with the listing and checked when the Worker starts.
 - `complete: { variable: async (c, typed) => [...] }` suggests values for a template variable, as `note://{id}` does
   with the ids of notes the caller can read.
 - Leave both lists empty and the server doesn't declare the resources capability at all.

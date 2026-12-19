@@ -46,12 +46,59 @@ interface Common {
   icons?: Icon[];
   description: string;
   mimeType: string;
+  /** Hints for the client (MCP "Annotations"), sent with the listing. Checked at startup ({@link annotationsProblem}). */
+  annotations?: ResourceAnnotations;
   access: 'public' | 'signed_in' | ((user: User) => boolean);
+}
+
+/**
+ * Hints for clients about a resource. Like tool annotations, they come from you and are advisory.
+ *
+ * - `audience`: who it's meant for. `["user"]` suits something to show the person, `["assistant"]` context for the
+ *   model.
+ * - `priority`: how much it matters, from 0 (optional) to 1 (effectively required).
+ * - `lastModified`: when it last changed, as an ISO 8601 date and time with an offset (`2026-12-20T09:30:00Z`).
+ */
+export interface ResourceAnnotations {
+  audience?: ('user' | 'assistant')[];
+  priority?: number;
+  lastModified?: string;
+}
+
+/** Why resource annotations or a size can't be sent, or null if they can. Checked at startup (`resources/index.ts`). */
+export function annotationsProblem(annotations: unknown, size?: unknown): string | null {
+  if (size !== undefined && !(Number.isSafeInteger(size) && (size as number) >= 0))
+    return 'size must be a whole number of bytes';
+  if (annotations === undefined) return null;
+  if (typeof annotations !== 'object' || annotations === null || Array.isArray(annotations))
+    return 'annotations must be an object';
+  const { audience, priority, lastModified, ...rest } = annotations as Partial<Record<string, unknown>>;
+  if (Object.keys(rest).length) return `annotations has an unknown field (${Object.keys(rest).join(', ')})`;
+  if (
+    audience !== undefined &&
+    (!Array.isArray(audience) ||
+      !audience.length ||
+      new Set(audience).size !== audience.length ||
+      audience.some((a) => a !== 'user' && a !== 'assistant'))
+  )
+    return 'audience must list user and/or assistant, each once';
+  if (priority !== undefined && !(typeof priority === 'number' && priority >= 0 && priority <= 1))
+    return 'priority must be a number from 0 to 1';
+  if (
+    lastModified !== undefined &&
+    (typeof lastModified !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/.test(lastModified) ||
+      Number.isNaN(Date.parse(lastModified)))
+  )
+    return 'lastModified must be an ISO 8601 date and time with an offset';
+  return null;
 }
 
 /** A resource with one fixed URI. */
 export interface Resource extends Common {
   uri: string;
+  /** Its size in bytes, if known, so a client can tell how much reading it will cost. */
+  size?: number;
   read(c: ToolContext): Promise<ResourceContents>;
 }
 
