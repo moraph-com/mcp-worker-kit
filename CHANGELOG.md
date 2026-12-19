@@ -5,6 +5,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- `npm run test:workerd` also checks links in tool results in Cloudflare's runtime: `search_notes` returns a
+  `resource_link` for each note it finds, and the official SDK client reads the first one.
+
 ## [0.7.0] - 2026-12-20
 
 ### Added

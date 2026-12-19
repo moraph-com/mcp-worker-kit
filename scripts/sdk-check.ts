@@ -44,6 +44,16 @@ export async function sdkCheck(base: string): Promise<Check[]> {
       need(!r.isError && r.structuredContent, 'server_time returned no structured result');
       return `${tools.length} listed, server_time answered`;
     });
+    await check('links', async () => {
+      // A tool result links to resources (MCP 2025-06-18+): each note search_notes finds comes back as a resource_link
+      // the client can open.
+      const r = await client.callTool({ name: 'search_notes', arguments: { query: '' } });
+      const links = (r.content as { type: string; uri?: string }[]).filter((c) => c.type === 'resource_link');
+      need(links.length > 0, 'search_notes returned no resource links');
+      const note = await client.readResource({ uri: links[0].uri! });
+      need(note.contents.length > 0, 'the linked note could not be read');
+      return `${links.length} notes linked, the first read`;
+    });
     await check('prompts', async () => {
       const r = await client.getPrompt({ name: 'find_notes', arguments: { topic: 'budgets' } });
       const first = r.messages[0]?.content;
