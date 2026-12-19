@@ -415,6 +415,23 @@ describe('refresh tokens', () => {
   });
 });
 
+describe('JSON request bodies', () => {
+  it('refuse malformed JSON, a non-object, and values that are not text', async () => {
+    const k = setup();
+    const post = (body: string) =>
+      k.call('/oauth/token', { method: 'POST', headers: { 'content-type': 'application/json' }, body });
+    for (const body of ['{not json', '[1,2]', 'null', '"text"']) {
+      const r = await post(body);
+      assert.equal(r.status, 400, body);
+      assert.equal(((await r.json()) as { error: string }).error, 'invalid_request', body);
+    }
+    // A number where text belongs is dropped, so the client id is missing: unknown client, not a crash.
+    const r = await post(JSON.stringify({ grant_type: 'refresh_token', client_id: 5, refresh_token: 'x' }));
+    assert.equal(r.status, 401);
+    assert.equal(((await r.json()) as { error: string }).error, 'invalid_client');
+  });
+});
+
 describe('revocation (RFC 7009)', () => {
   it('ends the whole connection from either token', async () => {
     const k = setup();
@@ -429,6 +446,31 @@ describe('revocation (RFC 7009)', () => {
     const t = await connect(k);
     const res = await k.call('/oauth/revoke', form({ client_id: t.clientId, token: `mcpat_${'0'.repeat(64)}` }));
     assert.equal(res.status, 200);
+  });
+
+  it('takes a JSON body too, and refuses an unknown client with a Basic challenge when Basic was sent', async () => {
+    const k = setup();
+    const t = await connect(k);
+    const json = (body: unknown, headers: Record<string, string> = {}) => ({
+      method: 'POST',
+      headers: { 'content-type': 'application/json', ...headers },
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    const unknown = await k.call('/oauth/revoke', json({ client_id: 'no_such_client', token: t.refresh_token }));
+    assert.equal(unknown.status, 401);
+    assert.equal(((await unknown.json()) as { error: string }).error, 'invalid_client');
+    assert.equal(unknown.headers.get('www-authenticate'), null);
+    const basic = await k.call(
+      '/oauth/revoke',
+      json({ token: t.refresh_token }, { authorization: `Basic ${btoa('no_such_client:secret')}` }),
+    );
+    assert.equal(basic.status, 401);
+    assert.equal(basic.headers.get('www-authenticate'), 'Basic realm="oauth"');
+    // The connection survived both refusals; a JSON revocation from the real client ends it.
+    assert.equal((await mcp(k, '/mcp', 'ping', {}, t.access_token)).status, 200);
+    const ok = await k.call('/oauth/revoke', json({ client_id: t.clientId, token: t.refresh_token }));
+    assert.equal(ok.status, 200);
+    assert.equal((await mcp(k, '/mcp', 'ping', {}, t.access_token)).status, 401);
   });
 
   it('stops a disabled person at once', async () => {
