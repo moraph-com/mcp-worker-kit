@@ -303,6 +303,11 @@ sequenceDiagram
   sign-ins (60 per 15 minutes) are limited per network, which means an IPv4 address or an IPv6 /64. The optional
   `RATE_LIMITER` binding covers every anonymous endpoint per network, and signed-in `/mcp` requests per connection,
   so one busy assistant can't slow down others that share its network.
+- **What clients are told is checked.** A tool that changes data (`write: true`) can't say `readOnlyHint: true`, which
+  could let a client run it without asking the person. A schema a client couldn't compile, an argument `pattern`
+  without a `maxLength` or with a repeated repeating group, and an icon that isn't `https:` or an inline image stop
+  the Worker from starting. A result that doesn't fit the tool's `outputSchema`, and a malformed resource or prompt
+  message, get the generic error instead of reaching the client, and the failure is recorded.
 - **Calls are audited without their contents.** `tool_calls` records tool calls, prompt requests and resource reads,
   with refusals and failures and the message the assistant saw. For argument errors, which can quote what was typed, it records a fixed message instead. The cron
   job removes rows after 13 months.
