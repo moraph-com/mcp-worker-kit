@@ -448,6 +448,16 @@ describe('refresh tokens', () => {
   });
 });
 
+describe('grant types', () => {
+  it('refuses one the server does not support, after checking the client', async () => {
+    const k = setup();
+    const c = await registerClient(k);
+    const r = await k.call('/oauth/token', form({ grant_type: 'client_credentials', client_id: c.client_id }));
+    assert.equal(r.status, 400);
+    assert.equal(((await r.json()) as { error: string }).error, 'unsupported_grant_type');
+  });
+});
+
 describe('JSON request bodies', () => {
   it('refuse malformed JSON, a non-object, and values that are not text', async () => {
     const k = setup();

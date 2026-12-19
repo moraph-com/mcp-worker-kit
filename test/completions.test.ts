@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { PROMPTS } from '../src/prompts/index.ts';
 import { RESOURCE_TEMPLATES } from '../src/resources/index.ts';
 import { connect, mcp, setup, type Kit } from './helpers.ts';
 
@@ -28,6 +29,32 @@ describe('completions', () => {
       access_token,
     );
     assert.deepEqual(r.body.result.completion, { values: ['deadlines', 'decisions'], total: 2, hasMore: false });
+  });
+
+  it('answer a completer that throws with a generic error, not its message', async () => {
+    const prompt = {
+      name: 'test_breaking_completer',
+      title: 'Breaks',
+      description: 'Its completer fails.',
+      access: 'public' as const,
+      arguments: [
+        {
+          name: 'topic',
+          complete: async (): Promise<string[]> => {
+            throw new Error('SQLITE_ERROR: secret table name');
+          },
+        },
+      ],
+      get: async () => [],
+    };
+    PROMPTS.push(prompt);
+    try {
+      const r = await ask(setup(), { type: 'ref/prompt', name: prompt.name }, { name: 'topic', value: 'a' });
+      assert.equal(r.body.error.code, -32603);
+      assert.doesNotMatch(JSON.stringify(r.body), /SQLITE|secret/);
+    } finally {
+      PROMPTS.splice(PROMPTS.indexOf(prompt), 1);
+    }
   });
 
   it('answer an argument with no completer with an empty list', async () => {
