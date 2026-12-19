@@ -11,6 +11,7 @@
  * like a tool.
  */
 import type { Completer } from '../completions.ts';
+import type { Icon } from '../icons.ts';
 import type { User } from '../identity.ts';
 import type { ToolContext } from '../tools/types.ts';
 
@@ -47,6 +48,8 @@ export interface Prompt {
   /** Unique, 1–128 characters of `A-Z a-z 0-9 _ - .` (checked at startup in `prompts/index.ts`). */
   name: string;
   title: string;
+  /** Shown next to the prompt by clients that show icons (MCP 2025-11-25). Checked at startup. */
+  icons?: Icon[];
   /** What the prompt is for. Shown to the person when they pick one. */
   description: string;
   arguments?: PromptArgument[];

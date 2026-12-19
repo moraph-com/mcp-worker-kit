@@ -5,6 +5,7 @@
  * producing a server that clients can't use.
  */
 import { CONNECTION_TOOLS, EXAMPLE_TOOLS } from './examples.ts';
+import { iconProblem } from '../icons.ts';
 import type { Tool } from './types.ts';
 
 /** Every tool, in the order `tools/list` shows them (after filtering by `toolsFor`). */
@@ -17,6 +18,8 @@ for (const t of TOOLS) {
   if (!TOOL_NAME.test(t.name)) throw new Error(`Tool name ${JSON.stringify(t.name)} isn't a valid MCP tool name`);
   if (names.has(t.name)) throw new Error(`Two tools are called ${t.name}`);
   names.add(t.name);
+  const icon = iconProblem(t.icons);
+  if (icon) throw new Error(`Tool ${t.name}: ${icon}`);
   // MCP: an output schema describes structuredContent, which is always a JSON object.
   if (t.outputSchema && t.outputSchema.type !== 'object')
     throw new Error(`Tool ${t.name}: outputSchema must have type "object"`);

@@ -5,6 +5,7 @@
  * Worker starts, so a duplicate or malformed name fails the deploy.
  */
 import { EXAMPLE_PROMPTS } from './examples.ts';
+import { iconProblem } from '../icons.ts';
 import type { Prompt } from './types.ts';
 
 /** Every prompt, in the order `prompts/list` shows them (after filtering by `promptsFor`). */
@@ -18,6 +19,8 @@ for (const p of PROMPTS) {
     throw new Error(`Prompt name ${JSON.stringify(p.name)} isn't valid (at most 57 characters of A-Z a-z 0-9 _ - .)`);
   if (names.has(p.name)) throw new Error(`Two prompts are called ${p.name}`);
   names.add(p.name);
+  const icon = iconProblem(p.icons);
+  if (icon) throw new Error(`Prompt ${p.name}: ${icon}`);
   const args = new Set<string>();
   for (const a of p.arguments ?? []) {
     if (!NAME.test(a.name) || args.has(a.name))

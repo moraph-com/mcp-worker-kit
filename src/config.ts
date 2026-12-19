@@ -6,9 +6,19 @@
  * the OAuth 2.0 Security BCP (RFC 9700): short-lived access tokens, rotating refresh tokens, single-use codes valid
  * for minutes, and a hard cap on how long a connection lasts without the person signing in again.
  */
+import { iconProblem, type Icon } from './icons.ts';
 
-/** Sent as `serverInfo` on `initialize`, and shown on the info and consent pages. */
-export const SERVER = { name: 'mcp-worker-kit', title: 'MCP Worker Kit', version: '0.6.1' };
+/**
+ * Sent as `serverInfo` on `initialize`, and shown on the info and consent pages. Add `icons` (MCP 2025-11-25, `src/icons.ts`) for clients
+ * that show the server's icon in their list of connected servers.
+ */
+export const SERVER: { name: string; title: string; version: string; icons?: Icon[] } = {
+  name: 'mcp-worker-kit',
+  title: 'MCP Worker Kit',
+  version: '0.6.1',
+};
+const serverIcon = iconProblem(SERVER.icons);
+if (serverIcon) throw new Error(`SERVER: ${serverIcon}`);
 
 /**
  * MCP protocol versions this server speaks, newest first. `initialize` answers with the client's version when it's

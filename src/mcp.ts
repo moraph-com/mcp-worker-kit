@@ -46,6 +46,7 @@ import type { Env } from './env.ts';
 import type { User } from './identity.ts';
 import { insufficientScope, type Grant } from './oauth.ts';
 import { MAX_COMPLETION_INPUT, MAX_COMPLETIONS, type Completer } from './completions.ts';
+import { withIcons } from './icons.ts';
 import { PROMPTS } from './prompts/index.ts';
 import { MAX_PROMPT_ARGUMENT, type Prompt, type PromptMessage } from './prompts/types.ts';
 import { RESOURCE_TEMPLATES, RESOURCES } from './resources/index.ts';
@@ -237,6 +238,7 @@ export function originAllowed(request: Request, env: Env, url: URL): boolean {
 const listed = (t: Tool) => ({
   name: t.name,
   title: t.title,
+  ...withIcons(t.icons),
   description: t.description,
   inputSchema: t.inputSchema,
   ...(t.outputSchema ? { outputSchema: t.outputSchema } : {}),
@@ -246,6 +248,7 @@ const listedResource = (r: Resource) => ({
   uri: r.uri,
   name: r.name,
   title: r.title,
+  ...withIcons(r.icons),
   description: r.description,
   mimeType: r.mimeType,
 });
@@ -253,12 +256,14 @@ const listedTemplate = (t: ResourceTemplate) => ({
   uriTemplate: t.uriTemplate,
   name: t.name,
   title: t.title,
+  ...withIcons(t.icons),
   description: t.description,
   mimeType: t.mimeType,
 });
 const listedPrompt = (p: Prompt) => ({
   name: p.name,
   title: p.title,
+  ...withIcons(p.icons),
   description: p.description,
   arguments: (p.arguments ?? []).map(({ name, description, required }) => ({ name, description, required })),
 });

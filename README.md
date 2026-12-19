@@ -86,6 +86,7 @@ wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate
 | `src/prompts/`             | Prompt type, example prompts, the prompt list                                            |
 | `src/resources/`           | Resource and template types, URI template matching, example resources, the lists         |
 | `src/config.ts`            | Server name, scopes, instructions sent to assistants, every lifetime and limit           |
+| `src/icons.ts`             | The icon type, and the startup check that each icon is safe to send                      |
 | `src/util.ts`              | Hashing, the byte-capped body reader, per-network keys, JSON and strict-CSP HTML helpers |
 | `migrations/0001_init.sql` | Tables, with what each column is for                                                     |
 | `migrations/000N_*.sql`    | Later: `0002` client metadata expiry, `0003` OpenID Connect sign-in, `0004` its limit    |
@@ -428,6 +429,10 @@ export const listInvoices: Tool = {
   have been made and to check before trying again, because a failure (a D1 timeout, say) can come after the write
   committed. Make write tools safe to repeat where you can, for example by taking an id the client supplies.
 - Annotations such as `readOnlyHint` are hints for clients, not a security boundary. `access` and `write` are.
+- `icons` is optional: images clients that show icons put next to the tool, such as
+  `[{ src: 'https://example.com/invoice.png', mimeType: 'image/png', sizes: ['48x48'] }]` (MCP 2025-11-25). Prompts,
+  resources, templates and `SERVER` in `src/config.ts` take the same. A `src` must be an `https:` URL or an inline
+  `data:image/` URI; anything else stops the Worker from starting (`src/icons.ts`).
 - Scope every query to `c.user`. The tool runs as the person, so it should see what they see and nothing more.
 
 ### Adding prompts
