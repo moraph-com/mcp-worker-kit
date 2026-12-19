@@ -20,6 +20,8 @@
  * makes it.
  */
 
+import { FORMATS } from './formats.ts';
+
 /** The JSON Schema subset understood here. Unknown keywords are allowed and ignored. */
 export type Schema = {
   type?: string | string[];
@@ -53,36 +55,6 @@ const typeOf = (v: unknown) =>
 const fits = (v: unknown, type: string) =>
   typeOf(v) === type || (type === 'number' && typeof v === 'number' && Number.isFinite(v));
 
-/**
- * Whether `s` is a real RFC 3339 date and time with an offset (`2026-12-20T09:30:00Z`, `…+11:00`), as clients check
- * it. `Date.parse` alone isn't enough: it rolls 30 February over to 2 March and hour 24 over to the next day.
- */
-export function isDateTime(s: unknown): boolean {
-  const m = typeof s === 'string' && /^(.{10})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))$/.exec(s);
-  if (!m || !isDate(m[1])) return false;
-  const [h, mi, sec] = m.slice(2, 5).map(Number) as [number, number, number];
-  const offsetOk = m[6] === 'Z' || (Number(m[7]) <= 23 && Number(m[8]) <= 59);
-  return h <= 23 && mi <= 59 && sec <= 59 && offsetOk;
-}
-
-/** Whether `s` is a real calendar date, `YYYY-MM-DD`. */
-export function isDate(s: unknown): boolean {
-  const m = typeof s === 'string' && /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
-  if (!m) return false;
-  const [y, mo, d] = m.slice(1, 4).map(Number) as [number, number, number];
-  const date = new Date(Date.UTC(y, mo - 1, d));
-  return date.getUTCFullYear() === y && date.getUTCMonth() === mo - 1 && date.getUTCDate() === d;
-}
-
-/** The formats checked here. Others are annotations only, as JSON Schema 2020-12 allows. */
-const FORMATS: Record<string, (s: string) => boolean> = {
-  'date-time': isDateTime,
-  date: isDate,
-  email: (s) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s),
-  uri: (s) => /^[a-z][a-z0-9+.-]*:/i.test(s) && URL.canParse(s),
-  uuid: (s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s),
-};
-
 /** Compiled `pattern`s, so each is built once. */
 const patterns = new Map<string, RegExp>();
 const regex = (p: string) => {
@@ -104,24 +76,116 @@ function same(a: unknown, b: unknown): boolean {
   );
 }
 
+/** Keywords whose value is one sub-schema, a list of them, or a map of them, as JSON Schema 2020-12 (and draft 7) has. */
+const ONE = [
+  'items',
+  'additionalProperties',
+  'not',
+  'if',
+  'then',
+  'else',
+  'contains',
+  'propertyNames',
+  'additionalItems',
+  'unevaluatedItems',
+  'unevaluatedProperties',
+];
+const LIST = ['allOf', 'anyOf', 'oneOf', 'prefixItems'];
+const MAP = ['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas'];
+const NUMBERS = [
+  'minimum',
+  'maximum',
+  'exclusiveMinimum',
+  'exclusiveMaximum',
+  'minLength',
+  'maxLength',
+  'minItems',
+  'maxItems',
+];
+
 /**
- * Why a schema can't be used, or null if it can: a `pattern` that isn't a valid regular expression. Checked at
- * startup for every tool's `inputSchema` and `outputSchema`, so a typo fails the deploy, not a call.
+ * Whether a pattern repeats a group that itself repeats, such as `(a+)+` or `(\\w+\\s?)*`: the usual shape of a pattern
+ * that backtracks exponentially, so 30 characters of a caller's text can take minutes. A heuristic: it catches that
+ * shape, not every slow pattern (overlapping alternatives such as `(a|a)*` are another).
  */
-export function schemaProblem(schema: Schema, path = ''): string | null {
-  if (schema.pattern !== undefined) {
-    if (typeof schema.pattern !== 'string') return `${path || 'schema'}: pattern must be a string`;
+export function nestedRepeat(pattern: string): boolean {
+  // Escapes and character classes are single atoms here.
+  const p = pattern.replace(/\\./g, 'x').replace(/\[[^\]]*\]/g, 'x');
+  const groups: boolean[] = []; // for each open group: does it contain a repeat?
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    const repeat = (ch: string | undefined) => ch === '*' || ch === '+' || ch === '{';
+    if (c === '(') groups.push(false);
+    else if (c === ')') {
+      const inner = groups.pop() ?? false;
+      const repeated = repeat(p[i + 1]);
+      if (inner && repeated) return true;
+      if (groups.length && (inner || repeated)) groups[groups.length - 1] = true;
+    } else if (repeat(c) && groups.length) groups[groups.length - 1] = true;
+  }
+  return false;
+}
+
+/**
+ * Why a schema can't be used, or null if it can. Checked at startup for every tool's `inputSchema` and `outputSchema`,
+ * so a mistake fails the deploy, not a call, and never reaches a client: the official SDK compiles every output schema
+ * when it lists tools, and one bad pattern anywhere in one would make the whole tool list fail for that client.
+ *
+ * Every sub-schema is checked, wherever it sits (`anyOf`, `additionalProperties`, `$defs`, …): each `pattern`, and each
+ * `patternProperties` name, must be a valid regular expression; bounds must be numbers; `format` must be a string. With
+ * `input` (an `inputSchema`, which runs on what callers send) a `pattern` also needs a `maxLength` beside it, and may
+ * not repeat a repeating group ({@link nestedRepeat}), the usual shape of a pattern that backtracks badly.
+ */
+export function schemaProblem(schema: unknown, path = 'schema', input = false): string | null {
+  if (typeof schema === 'boolean') return null;
+  if (typeof schema !== 'object' || schema === null || Array.isArray(schema)) return `${path} must be a schema object`;
+  const s = schema as Record<string, unknown>;
+  const compiles = (p: unknown, where: string) => {
+    if (typeof p !== 'string') return `${where} must be a string`;
     try {
-      regex(schema.pattern);
+      regex(p);
+      return null;
     } catch {
-      return `${path || 'schema'}: pattern isn't a valid regular expression`;
+      return `${where} isn't a valid regular expression`;
     }
-  }
-  for (const [k, sub] of Object.entries(schema.properties ?? {})) {
-    const e = schemaProblem(sub, `${path}.${k}`);
+  };
+  if (s.pattern !== undefined) {
+    const e = compiles(s.pattern, `${path}.pattern`);
     if (e) return e;
+    if (input && typeof s.maxLength !== 'number') return `${path}.pattern needs a maxLength beside it`;
+    if (input && nestedRepeat(s.pattern as string))
+      return `${path}.pattern repeats a group that repeats, which can take minutes on a caller's text`;
   }
-  return schema.items ? schemaProblem(schema.items, `${path}[]`) : null;
+  for (const k of NUMBERS)
+    if (s[k] !== undefined && (typeof s[k] !== 'number' || !Number.isFinite(s[k])))
+      return `${path}.${k} must be a number`;
+  if (s.format !== undefined && typeof s.format !== 'string') return `${path}.format must be a string`;
+  for (const k of ONE)
+    if (s[k] !== undefined) {
+      const e = schemaProblem(s[k], `${path}.${k}`, input);
+      if (e) return e;
+    }
+  for (const k of LIST)
+    if (s[k] !== undefined) {
+      if (!Array.isArray(s[k])) return `${path}.${k} must be a list of schemas`;
+      for (const [i, sub] of (s[k] as unknown[]).entries()) {
+        const e = schemaProblem(sub, `${path}.${k}[${i}]`, input);
+        if (e) return e;
+      }
+    }
+  for (const k of MAP)
+    if (s[k] !== undefined) {
+      if (typeof s[k] !== 'object' || s[k] === null || Array.isArray(s[k])) return `${path}.${k} must be an object`;
+      for (const [name, sub] of Object.entries(s[k])) {
+        if (k === 'patternProperties') {
+          const e = compiles(name, `${path}.patternProperties name`);
+          if (e) return e;
+        }
+        const e = schemaProblem(sub, `${path}.${k}.${name}`, input);
+        if (e) return e;
+      }
+    }
+  return null;
 }
 
 /** Names quoted in messages are cut short, so an absurd key can't produce an absurd message. */
@@ -141,7 +205,9 @@ export function check(value: unknown, schema: Schema, path = 'arguments'): strin
   }
   if (schema.enum && !schema.enum.some((e) => e === value))
     return `${path} must be one of ${schema.enum.map((e) => JSON.stringify(e)).join(', ')}.`;
-  if ('const' in schema && !same(value, schema.const)) return `${path} must be ${JSON.stringify(schema.const)}.`;
+  // Absent and undefined are the same: an undefined const isn't in the JSON clients get.
+  if (schema.const !== undefined && !same(value, schema.const))
+    return `${path} must be ${JSON.stringify(schema.const)}.`;
   if (typeof value === 'string') {
     // Code points, not UTF-16 units: "😀" is one character to JSON Schema and to the person typing it. Counted only
     // when a length is set, so a long string in a tool's result costs nothing to check.
@@ -152,7 +218,8 @@ export function check(value: unknown, schema: Schema, path = 'arguments'): strin
       return `${path} must be at most ${schema.maxLength} characters.`;
     if (schema.pattern !== undefined && !regex(schema.pattern).test(value))
       return `${path} isn't in the expected form.`;
-    const format = schema.format !== undefined && Object.hasOwn(FORMATS, schema.format) ? FORMATS[schema.format] : null;
+    const format =
+      typeof schema.format === 'string' && Object.hasOwn(FORMATS, schema.format) ? FORMATS[schema.format] : null;
     if (format && !format(value)) return `${path} must be a valid ${schema.format}.`;
   }
   if (typeof value === 'number') {

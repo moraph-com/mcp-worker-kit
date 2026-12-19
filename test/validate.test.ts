@@ -5,7 +5,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { str } from '../src/tools/types.ts';
-import { check, isDate, isDateTime, schemaProblem, type Schema } from '../src/tools/validate.ts';
+import { isDate, isDateTime } from '../src/tools/formats.ts';
+import { check, nestedRepeat, schemaProblem, type Schema } from '../src/tools/validate.ts';
 import { network, safeNext } from '../src/util.ts';
 
 describe('argument checking (validate.ts)', () => {
@@ -79,28 +80,41 @@ describe('argument checking: const, exclusive bounds, pattern and format', () =>
     assert.equal(check('INV-42', { pattern: '^INV-\\d{4}$' }), "arguments isn't in the expected form.");
   });
 
-  it('checks the formats it knows and passes others through', () => {
+  it('checks the formats it knows as the official SDK does (ajv-formats, full mode), and passes others through', () => {
     const ok: [string, string][] = [
       ['date-time', '2026-12-20T09:30:00Z'],
       ['date-time', '2024-02-29T23:59:59.5-05:30'],
+      ['date-time', '2026-12-20t09:30:00z'],
+      ['date-time', '2026-12-20 09:30:00Z'],
+      ['date-time', '2026-12-20T09:30:00+0530'],
+      ['date-time', '2016-12-31T23:59:60Z'],
       ['date', '2024-02-29'],
+      ['date', '0050-01-01'],
       ['email', 'ada@example.com'],
       ['uri', 'https://example.com/a?b=c'],
       ['uri', 'note://abc'],
       ['uuid', '123e4567-e89b-12d3-a456-426614174000'],
+      ['uuid', 'urn:uuid:123e4567-e89b-12d3-a456-426614174000'],
       ['hostname', 'anything goes'],
     ];
     for (const [format, v] of ok) assert.equal(check(v, { type: 'string', format }), null, `${format} ${v}`);
     const bad: [string, string][] = [
       ['date-time', '2026-02-30T00:00:00Z'],
-      ['date-time', '2026-12-20t09:30:00z'],
       ['date-time', '2026-12-20T09:30:00'],
       ['date-time', '2026-12-20T24:00:00Z'],
+      ['date-time', '2026-12-20T09:30:60Z'],
       ['date', '2025-02-29'],
       ['date', '2026-1-1'],
       ['email', 'ada at example.com'],
+      ['email', 'a..b@c.de'],
+      ['email', '.a@b.cd'],
+      ['email', 'a@-b.com'],
+      ['email', 'ä@b.cd'],
       ['uri', '/relative/path'],
       ['uri', 'not a uri'],
+      ['uri', 'https://x.com/a b'],
+      ['uri', 'https://x.com/%zz'],
+      ['uri', 'http:\\\\x.com'],
       ['uuid', '123e4567e89b12d3a456426614174000'],
     ];
     for (const [format, v] of bad) assert.ok(check(v, { type: 'string', format }), `${format} ${v}`);
@@ -108,14 +122,60 @@ describe('argument checking: const, exclusive bounds, pattern and format', () =>
     assert.ok(isDate('2000-02-29') && !isDate('1900-02-29') && isDateTime('1999-12-31T23:59:59+14:00'));
   });
 
-  it('refuses at startup a pattern that is not a valid regular expression, however deep', () => {
+  it('treats an undefined const as absent, as the JSON clients get has none', () => {
+    assert.equal(check('anything', { const: undefined }), null);
+  });
+
+  it('refuses at startup a schema a client could not compile, wherever it sits', () => {
     assert.equal(schemaProblem({ type: 'string', pattern: '^a+$' }), null);
+    assert.equal(schemaProblem({ type: 'string', pattern: '^a+$', maxLength: 10 }, 'inputSchema', true), null);
+    // Data, not schemas: a const or an example may hold anything.
+    assert.equal(schemaProblem({ const: { pattern: '(' }, examples: [{ pattern: '(' }] }), null);
+    const bad: unknown[] = [
+      { properties: { id: { pattern: '(' } } },
+      { items: { pattern: '[' } },
+      { anyOf: [{ pattern: '(' }] },
+      { additionalProperties: { pattern: '(' } },
+      { $defs: { x: { pattern: '(' } } },
+      { not: { pattern: '(' } },
+      { patternProperties: { '(': { type: 'string' } } },
+      { pattern: 5 },
+      { exclusiveMinimum: true },
+      { maxLength: '10' },
+      { format: 7 },
+      { properties: { a: null } },
+      { anyOf: { pattern: 'x' } },
+    ];
+    for (const schema of bad) assert.ok(schemaProblem(schema), JSON.stringify(schema));
     assert.match(
       String(schemaProblem({ properties: { id: { pattern: '(' } } }, 'inputSchema')),
-      /inputSchema\.id: pattern/,
+      /inputSchema\.properties\.id\.pattern/,
     );
-    assert.ok(schemaProblem({ items: { pattern: '[' } }));
-    assert.ok(schemaProblem({ pattern: 5 as never }));
+  });
+
+  it('spots a repeated group that repeats, the usual shape of a slow pattern', () => {
+    for (const p of ['(a+)+', '^(\\w+\\s?)*$', '(x*){2,}', '((ab)+c)*', '(?:[a-z]+)+'])
+      assert.equal(nestedRepeat(p), true, p);
+    for (const p of ['^INV-\\d{4}$', '(ab)+', '(a+)?', '[(]a+[)]+', '\\(a+\\)+', '^[\\w.-]+@[\\w-]+$'])
+      assert.equal(nestedRepeat(p), false, p);
+    assert.match(
+      String(
+        schemaProblem(
+          { properties: { q: { type: 'string', pattern: '^(\\w+\\s?)*$', maxLength: 50 } } },
+          'inputSchema',
+          true,
+        ),
+      ),
+      /repeats a group/,
+    );
+  });
+
+  it('requires a maxLength beside a pattern that runs on what callers send', () => {
+    assert.match(
+      String(schemaProblem({ properties: { q: { type: 'string', pattern: '^(\\w+\\s?)*$' } } }, 'inputSchema', true)),
+      /needs a maxLength/,
+    );
+    assert.equal(schemaProblem({ properties: { q: { type: 'string', pattern: '^\\w+$' } } }, 'outputSchema'), null);
   });
 });
 

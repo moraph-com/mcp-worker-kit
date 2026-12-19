@@ -420,9 +420,12 @@ export const listInvoices: Tool = {
   (A write tool with `access: 'public'` is offered on `/public`. Use that only for something like a contact form.)
 - `inputSchema` is enforced before `run` (`src/tools/validate.ts`): types, `required`, `additionalProperties: false`,
   `enum`, `const`, lengths, `pattern`, ranges (inclusive and exclusive), array items, and `format` for `date-time`,
-  `date`, `email`, `uri` and `uuid`. Other keywords such as `oneOf` or other formats are passed to clients but not
-  checked, so check those in `run` if they matter. A `pattern` runs on what the caller sends: keep it simple and set a
-  `maxLength` with it. An invalid one stops the Worker from starting.
+  `date`, `email`, `uri` and `uuid`, checked as the official MCP SDK checks them. Other keywords such as `oneOf` or
+  other formats are passed to clients but not checked, so check those in `run` if they matter. A schema a client
+  couldn't compile (an invalid `pattern` anywhere in it, a bound that isn't a number) stops the Worker from starting.
+  An `inputSchema` pattern runs on what callers send, so it needs a `maxLength` beside it and can't repeat a repeating
+  group such as `(a+)+`, the usual shape of a pattern that backtracks for minutes. That check catches the common shape,
+  not every slow pattern: keep patterns simple.
 - `outputSchema` is optional. It tells clients the shape of what `run` returns, so they can rely on the fields of
   `structuredContent` (see `server_time`, `search_notes` and `create_note`). When a tool has one, every result is checked against it, as the MCP
   specification requires. A result that doesn't fit is a bug in the tool: the assistant gets the generic failure
