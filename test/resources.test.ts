@@ -80,6 +80,14 @@ describe('resources', () => {
     try {
       const text = (await read(setup(), 'kit://server/about')).body.result.contents[0].text as string;
       assert.doesNotMatch(text, /kit:\/\/test\/admin/);
+      // Signed in, the role rule itself decides: left out without the role, listed with it.
+      const k = setup();
+      const user = await connect(k, { name: 'Uma' });
+      const admin = await connect(k, { name: 'Ada', admin: true });
+      const about = async (t: string) =>
+        (await read(k, 'kit://server/about', t)).body.result.contents[0].text as string;
+      assert.doesNotMatch(await about(user.access_token), /kit:\/\/test\/admin/);
+      assert.match(await about(admin.access_token), /kit:\/\/test\/admin/);
     } finally {
       RESOURCES.splice(RESOURCES.indexOf(hidden), 1);
     }
