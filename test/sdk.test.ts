@@ -8,6 +8,9 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { PROMPTS } from '../src/prompts/index.ts';
+import { userImage, userResource } from '../src/prompts/types.ts';
+import { RESOURCES } from '../src/resources/index.ts';
 import { ORIGIN, connect, setup } from './helpers.ts';
 
 type Kit = ReturnType<typeof setup>;
@@ -73,6 +76,46 @@ describe('the official MCP SDK client', () => {
       assert.ok(prompt.messages.length > 0);
     } finally {
       await client.close();
+    }
+  });
+
+  it('reads a binary resource and gets a prompt with an image and a binary attachment', async () => {
+    const bytes = Uint8Array.from({ length: 300 }, (_, n) => n % 256);
+    const resource = {
+      name: 'test_bytes',
+      uri: 'kit://test/bytes',
+      title: 'Bytes',
+      description: 'Binary.',
+      mimeType: 'application/octet-stream',
+      access: 'public' as const,
+      read: async () => ({ blob: bytes }),
+    };
+    const prompt = {
+      name: 'test_pictures',
+      title: 'Pictures',
+      description: 'An image and a PDF.',
+      access: 'public' as const,
+      get: async () => [userImage(bytes, 'image/png'), userResource('kit://test/doc', 'application/pdf', bytes)],
+    };
+    RESOURCES.push(resource);
+    PROMPTS.push(prompt);
+    const client = await sdkClient(setup(), '/public');
+    try {
+      // The SDK checks each result against the MCP schema and throws if it doesn't fit.
+      const read = await client.readResource({ uri: 'kit://test/bytes' });
+      const blob = (read.contents[0] as { blob?: string }).blob ?? '';
+      assert.deepEqual(new Uint8Array(Buffer.from(blob, 'base64')), bytes);
+      const got = await client.getPrompt({ name: 'test_pictures' });
+      assert.deepEqual(
+        got.messages.map((m) => m.content.type),
+        ['image', 'resource'],
+      );
+      const image = got.messages[0].content as { data: string };
+      assert.deepEqual(new Uint8Array(Buffer.from(image.data, 'base64')), bytes);
+    } finally {
+      await client.close();
+      RESOURCES.splice(RESOURCES.indexOf(resource), 1);
+      PROMPTS.splice(PROMPTS.indexOf(prompt), 1);
     }
   });
 });

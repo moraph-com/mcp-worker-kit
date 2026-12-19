@@ -14,6 +14,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   only measured when a schema sets a length, so a long string in a result costs nothing to check. Found by an
   independent review of the unreleased changes.
 - A field a tool's result has but its `outputSchema` doesn't list is logged as "isn't a known field", not "argument".
+- `test/sdk.test.ts` also reads a binary resource and gets a prompt with an image and a binary attachment, so the
+  official SDK client checks the new base64 contents against the MCP schema.
 - `test/sdk.test.ts` lists the tools before calling them signed in, so the SDK really checks those results against
   their output schemas.
 
