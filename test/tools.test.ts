@@ -4,6 +4,9 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { LIST_PAGE_SIZE } from '../src/config.ts';
+import { promptsFor } from '../src/mcp.ts';
+import { PROMPTS } from '../src/prompts/index.ts';
 import { TOOLS, toolProblem } from '../src/tools/index.ts';
 import type { Tool } from '../src/tools/types.ts';
 import { mcp, setup } from './helpers.ts';
@@ -54,7 +57,7 @@ describe('toolProblem', () => {
 });
 
 describe('lists', () => {
-  it('are sent whole: a cursor gets the same list and no nextCursor', async () => {
+  it('fit on one page when short, with no nextCursor', async () => {
     const k = setup();
     for (const [method, key] of [
       ['tools/list', 'tools'],
@@ -62,10 +65,47 @@ describe('lists', () => {
       ['resources/list', 'resources'],
       ['resources/templates/list', 'resourceTemplates'],
     ]) {
-      const whole = (await mcp(k, '/public', method)).body.result;
-      const paged = (await mcp(k, '/public', method, { cursor: 'abc' })).body.result;
-      assert.deepEqual(paged[key], whole[key], method);
-      assert.equal(paged.nextCursor, undefined, method);
+      const r = (await mcp(k, '/public', method)).body.result;
+      assert.ok(Array.isArray(r[key]), method);
+      assert.equal(r.nextCursor, undefined, method);
+    }
+  });
+
+  it('come in pages of LIST_PAGE_SIZE when long, and every item once', async () => {
+    const extra = Array.from({ length: 2 * LIST_PAGE_SIZE + 50 }, (_, i) => ({
+      name: `test_page_${String(i).padStart(3, '0')}`,
+      title: 'Page test',
+      description: 'For paging.',
+      access: 'public' as const,
+      get: async () => [],
+    }));
+    PROMPTS.push(...extra);
+    try {
+      const k = setup();
+      const whole = promptsFor(null).length; // what /public may see
+      const names: string[] = [];
+      let cursor: string | undefined;
+      let pages = 0;
+      do {
+        const r = (await mcp(k, '/public', 'prompts/list', cursor ? { cursor } : {})).body.result;
+        assert.ok(r.prompts.length <= LIST_PAGE_SIZE);
+        names.push(...r.prompts.map((p: { name: string }) => p.name));
+        cursor = r.nextCursor;
+        pages++;
+      } while (cursor);
+      assert.equal(pages, Math.ceil(whole / LIST_PAGE_SIZE));
+      assert.equal(names.length, whole);
+      assert.equal(new Set(names).size, whole);
+    } finally {
+      PROMPTS.splice(PROMPTS.indexOf(extra[0]!), extra.length);
+    }
+  });
+
+  it('refuse a cursor the server did not give', async () => {
+    const k = setup();
+    for (const cursor of ['abc', 'p0', 'p-1', 'p01', 'p999999', 5, null, '']) {
+      const r = await mcp(k, '/public', 'tools/list', { cursor });
+      assert.equal(r.body.error?.code, -32602, JSON.stringify(cursor));
     }
   });
 });

@@ -53,6 +53,8 @@ The kit is published by Fusion Center Labs, the open-source work of the [Moraph 
   they're sent. It can also link to resources the client can open. Resources can be text or binary (an image, a PDF),
   and prompts can include images, audio (MCP 2025-03-26 and later) and attachments. Tools, prompts, resources and the
   server can carry icons, and resources hints such as audience and priority.
+- **Paged lists.** `tools/list`, `prompts/list` and the resource lists come in pages of `LIST_PAGE_SIZE` (100,
+  `src/config.ts`), with a `nextCursor` while more remain, so a server with hundreds of tools stays quick to list.
 - **Four MCP versions.** 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25. A client gets only what its version can
   read: no resource links or audio for older ones.
 - **Daily clean-up.** A cron trigger (`17 4 * * *`) removes expired OAuth rows, old grants and audit records older than 13 months.
@@ -613,8 +615,6 @@ day's run removes what this one didn't.
 - Refresh-token reuse ends the connection with no grace period. That's strict rotation (RFC 9700 §4.14.2): a client that
   loses a refresh response has to connect again.
 - Resources can't be subscribed to.
-- `tools/list`, `prompts/list` and the resource lists are sent whole, without pages (`nextCursor`). That suits the
-  dozens of items a server usually has. A client that asks for a page with a `cursor` gets the whole list.
 - The argument and result checker covers the part of JSON Schema tools usually need ([Adding tools](#adding-tools)).
   Other keywords, such as `oneOf`, are passed to clients but not checked.
 - Registration is open to any client (that's how MCP clients connect), so the per-network limits are the main protection.
