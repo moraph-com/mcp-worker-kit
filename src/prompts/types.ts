@@ -24,15 +24,15 @@ export interface PromptArgument {
 }
 
 /**
- * One message of the conversation a prompt starts: text, an image, or a resource embedded as an attachment (MCP
- * "Embedded Resources"), as text or as bytes. Bytes are given as a `Uint8Array` and sent base64-encoded. MCP also
- * allows audio, which this kit doesn't produce.
+ * One message of the conversation a prompt starts: text, an image, audio, or a resource embedded as an attachment
+ * (MCP "Embedded Resources"), as text or as bytes. Bytes are given as a `Uint8Array` and sent base64-encoded. Audio
+ * needs a client on MCP 2025-03-26 or later; an older one gets an error instead of the prompt.
  */
 export interface PromptMessage {
   role: 'user' | 'assistant';
   content:
     | { type: 'text'; text: string }
-    | { type: 'image'; data: Uint8Array; mimeType: string }
+    | { type: 'image' | 'audio'; data: Uint8Array; mimeType: string }
     | {
         type: 'resource';
         resource: { uri: string; mimeType: string; text: string } | { uri: string; mimeType: string; blob: Uint8Array };
@@ -85,4 +85,10 @@ export const userResource = (uri: string, mimeType: string, contents: string | U
 export const userImage = (data: Uint8Array, mimeType: string): PromptMessage => ({
   role: 'user',
   content: { type: 'image', data, mimeType },
+});
+
+/** A recording the person shares, such as a voice note (`audio/wav`, `audio/mpeg`, …). Needs MCP 2025-03-26 or later. */
+export const userAudio = (data: Uint8Array, mimeType: string): PromptMessage => ({
+  role: 'user',
+  content: { type: 'audio', data, mimeType },
 });
