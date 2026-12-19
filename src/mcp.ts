@@ -454,7 +454,10 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
             : {}),
         },
         serverInfo: SERVER,
-        instructions: instructions(c.user ? c.user.name : null),
+        instructions: instructions(
+          c.user ? c.user.name : null,
+          resourcesFor(c.user).resources.some((r) => r.uri === 'kit://server/about'),
+        ),
       });
     }
     case 'ping':

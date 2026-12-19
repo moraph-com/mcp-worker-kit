@@ -42,11 +42,12 @@ export const SCOPES: Record<string, string> = {
  * it.
  *
  * @param who - The signed-in person's display name, or null on `/public`.
+ * @param about - Whether this caller can read `kit://server/about`, so the instructions can point to it.
  */
-export function instructions(who: string | null): string {
+export function instructions(who: string | null, about = false): string {
   return `This server answers from live data${who ? `, as ${who}, limited to what that account may see and do` : ' (public information only: connect to /mcp and sign in for more)'}.
 - Quote what tools return exactly; never invent records, people or commitments.
-- Before any tool that changes something (not read-only), confirm the details with the person.
+${about ? '- Read kit://server/about for the tools, prompts and resources available here.\n' : ''}- Before any tool that changes something (not read-only), confirm the details with the person.
 - Approvals, access changes and payments happen on the service's own website, not through these tools.`;
 }
 

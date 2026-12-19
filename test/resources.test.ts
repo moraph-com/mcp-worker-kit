@@ -390,3 +390,15 @@ describe('matchTemplate', () => {
     assert.ok(Date.now() - started < 1000);
   });
 });
+
+describe('instructions', () => {
+  it("don't point to the about resource when it's gone", async () => {
+    const saved = RESOURCES.splice(0, RESOURCES.length);
+    try {
+      const r = await mcp(setup(), '/public', 'initialize', { protocolVersion: '2025-11-25' });
+      assert.doesNotMatch(r.body.result.instructions, /kit:\/\/server\/about/);
+    } finally {
+      RESOURCES.push(...saved);
+    }
+  });
+});
