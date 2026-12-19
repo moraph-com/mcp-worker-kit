@@ -411,12 +411,37 @@ export const listInvoices: Tool = {
     properties: { limit: { type: 'integer', minimum: 1, maximum: 50 } },
     additionalProperties: false,
   },
+  // Optional: the shape of what run returns. Results are checked against it, and clients can rely on it.
+  outputSchema: {
+    type: 'object',
+    properties: {
+      invoices: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            number: { type: 'string' },
+            total: { type: 'number' },
+            due: { type: 'string', format: 'date' },
+          },
+          required: ['number', 'total'],
+        },
+      },
+    },
+    required: ['invoices'],
+  },
   annotations: { readOnlyHint: true },
   access: (user) => user.roles.includes('billing'), // or 'public' | 'signed_in'
   async run(c, args) {
     // Scope every query to the person: orgOf() is your own lookup.
     return { invoices: await all(c.env, 'SELECT … WHERE org_id = ? LIMIT ?', orgOf(c.user!), lim(args.limit)) };
   },
+  // Optional: link each invoice to the invoice://{number} resource below, so the client can open it.
+  links: (data) =>
+    (data as { invoices: { number: string }[] }).invoices.map((i) => ({
+      uri: `invoice://${i.number}`,
+      name: i.number,
+    })),
 };
 ```
 
