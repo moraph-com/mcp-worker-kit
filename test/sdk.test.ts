@@ -88,6 +88,8 @@ describe('the official MCP SDK client', () => {
       description: 'Binary.',
       mimeType: 'application/octet-stream',
       access: 'public' as const,
+      size: bytes.length,
+      annotations: { audience: ['assistant' as const], priority: 0.2, lastModified: '2026-12-20T09:30:00Z' },
       read: async () => ({ blob: bytes }),
     };
     const prompt = {
@@ -102,6 +104,8 @@ describe('the official MCP SDK client', () => {
     const client = await sdkClient(setup(), '/public');
     try {
       // The SDK checks each result against the MCP schema and throws if it doesn't fit.
+      const listed = (await client.listResources()).resources.find((r) => r.name === 'test_bytes');
+      assert.deepEqual([listed?.size, listed?.annotations?.priority], [300, 0.2]);
       const read = await client.readResource({ uri: 'kit://test/bytes' });
       const blob = (read.contents[0] as { blob?: string }).blob ?? '';
       assert.deepEqual(new Uint8Array(Buffer.from(blob, 'base64')), bytes);
