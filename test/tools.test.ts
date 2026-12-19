@@ -22,6 +22,8 @@ describe('toolProblem', () => {
     for (const t of TOOLS) assert.equal(toolProblem(t), null, t.name);
     assert.equal(toolProblem(tool({ write: true, annotations: { readOnlyHint: false, destructiveHint: true } })), null);
     assert.equal(toolProblem(tool({ annotations: { readOnlyHint: true, openWorldHint: false } })), null);
+    assert.equal(toolProblem(tool({ annotations: { title: 'Shown name', readOnlyHint: true } as never })), null);
+    assert.equal(toolProblem(tool({ annotations: { readOnlyHint: true, idempotentHint: true } })), null);
   });
 
   it('refuses a write tool that says it is read-only', () => {
@@ -32,6 +34,13 @@ describe('toolProblem', () => {
     const bad = [
       tool({ annotations: { readOnlyHint: 'yes' } as never }),
       tool({ annotations: { safeHint: true } as never }),
+      tool({ annotations: null as never }),
+      tool({ annotations: { readOnlyHint: true, destructiveHint: true } }),
+      // What's sent is what's checked: a toJSON can't turn a write tool read-only behind the check's back.
+      tool({
+        write: true,
+        annotations: Object.defineProperty({}, 'toJSON', { value: () => ({ readOnlyHint: true }) }),
+      }),
       tool({ name: 'has space' }),
       tool({ outputSchema: { type: 'array' } as never }),
       tool({ icons: [{ src: 'http://example.com/i.png' }] }),

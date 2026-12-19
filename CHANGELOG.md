@@ -7,6 +7,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fixes from an independent review of resource annotations and tool hint checks. A resource's `lastModified` must be
+  a real date and time: 30 February or hour 24, which `Date.parse` rolls over but clients refuse (failing the whole
+  listing), now stop the Worker from starting. Tool hints are checked as they're sent, so a `toJSON` can't differ from
+  what was checked, and a read-only tool can't also be destructive. A display `title` in tool annotations, which MCP
+  allows, is no longer refused.
 - Fixes from an independent review of the unreleased binary content and icons. Base64 uses the runtime's native
   encoder where there is one, and a fallback that encodes 2 MB in about a second instead of several. A malformed prompt
   message (an image with no `mimeType`, an attachment with both `text` and `blob`, an unknown role or content type) now

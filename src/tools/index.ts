@@ -22,10 +22,18 @@ export function toolProblem(t: Tool): string | null {
   if (icon) return `Tool ${t.name}: ${icon}`;
   // MCP: an output schema describes structuredContent, which is always a JSON object.
   if (t.outputSchema && t.outputSchema.type !== 'object') return `Tool ${t.name}: outputSchema must have type "object"`;
-  const hints = (t.annotations ?? {}) as Partial<Record<string, unknown>>;
-  for (const [k, v] of Object.entries(hints))
+  // Checked as clients will get them: the JSON that's sent, not the object (a toJSON could differ from it).
+  const sent: unknown = t.annotations === undefined ? {} : JSON.parse(JSON.stringify(t.annotations) ?? 'null');
+  if (typeof sent !== 'object' || sent === null || Array.isArray(sent))
+    return `Tool ${t.name}: annotations must be an object`;
+  const hints = sent as Partial<Record<string, unknown>>;
+  for (const [k, v] of Object.entries(hints)) {
+    if (k === 'title' && typeof v === 'string') continue; // MCP allows a display title here too.
     if (!HINTS.includes(k) || typeof v !== 'boolean')
       return `Tool ${t.name}: annotations.${k} isn't a known true/false hint`;
+  }
+  if (hints.readOnlyHint === true && hints.destructiveHint === true)
+    return `Tool ${t.name}: a read-only tool can't also be destructive`;
   // Clients may run a read-only tool without asking the person first. A write tool that claims to be read-only would
   // have its changes made unconfirmed.
   if (t.write && hints.readOnlyHint === true)

@@ -244,6 +244,7 @@ describe('resource annotations', () => {
       null,
     );
     assert.equal(annotationsProblem({ priority: 1, lastModified: '2026-12-20T09:30:00.123+11:00' }, 1024), null);
+    assert.equal(annotationsProblem({ lastModified: '2024-02-29T23:59:59-05:30' }), null);
     const bad: [unknown, unknown?][] = [
       [null],
       [[]],
@@ -258,6 +259,12 @@ describe('resource annotations', () => {
       [{ lastModified: '2026-12-20' }],
       [{ lastModified: '2026-12-20T09:30:00' }],
       [{ lastModified: '2026-13-45T09:30:00Z' }],
+      // Dates Date.parse rolls over but clients refuse.
+      [{ lastModified: '2026-02-30T00:00:00Z' }],
+      [{ lastModified: '2026-04-31T00:00:00Z' }],
+      [{ lastModified: '2025-02-29T00:00:00Z' }],
+      [{ lastModified: '2026-01-01T24:00:00Z' }],
+      [{ lastModified: '2026-01-01T10:00:00+24:00' }],
       [{ tags: ['x'] }],
       [undefined, -1],
       [undefined, 1.5],
