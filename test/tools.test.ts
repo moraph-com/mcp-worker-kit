@@ -44,6 +44,9 @@ describe('toolProblem', () => {
       tool({ name: 'has space' }),
       tool({ outputSchema: { type: 'array' } as never }),
       tool({ icons: [{ src: 'http://example.com/i.png' }] }),
+      tool({ inputSchema: { type: 'object', properties: { q: { type: 'string', pattern: '(' } } } }),
+      tool({ inputSchema: { type: 'object', properties: { q: { type: 'string', pattern: '^a+$' } } } }),
+      tool({ outputSchema: { type: 'object', anyOf: [{ pattern: '(' }] } }),
     ];
     for (const t of bad) assert.ok(toolProblem(t), JSON.stringify(t.annotations ?? t.name));
   });

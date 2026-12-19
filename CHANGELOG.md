@@ -7,6 +7,12 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fixes from an independent review of the new checker keywords. Formats are checked exactly as the official SDK
+  checks them (ajv-formats, full mode): lowercase `t`/`z`, a space separator, `+0530` offsets, leap seconds, years
+  before 100 and `urn:uuid:` are accepted, and emails and URIs the SDK refuses are refused. The startup check covers
+  every place a schema can hold a pattern (`anyOf`, `additionalProperties`, `$defs`, `patternProperties` names, …),
+  and refuses bounds that aren't numbers, so one bad output schema can't break a client's whole tool list. An
+  `inputSchema` pattern needs a `maxLength` and can't repeat a repeating group. An undefined `const` counts as absent.
 - Fixes from an independent review of resource annotations and tool hint checks. A resource's `lastModified` must be
   a real date and time: 30 February or hour 24, which `Date.parse` rolls over but clients refuse (failing the whole
   listing), now stop the Worker from starting. Tool hints are checked as they're sent, so a `toJSON` can't differ from

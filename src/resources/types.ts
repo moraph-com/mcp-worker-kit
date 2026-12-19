@@ -20,7 +20,7 @@ import type { Completer } from '../completions.ts';
 import type { Icon } from '../icons.ts';
 import type { User } from '../identity.ts';
 import type { ToolContext } from '../tools/types.ts';
-import { isDateTime } from '../tools/validate.ts';
+import { isDate } from '../tools/formats.ts';
 
 /** What reading a resource gives: its text, or its bytes ({@link ResourceBlob}), and its media type. */
 export type ResourceContents = ResourceText | ResourceBlob;
@@ -66,6 +66,17 @@ export interface ResourceAnnotations {
   lastModified?: string;
 }
 
+/**
+ * Whether `s` is a date and time as the official SDK accepts in annotations (zod's `iso.datetime({ offset: true })`):
+ * uppercase `T`, seconds, optional fraction, and `Z` or `+hh:mm`. Stricter than RFC 3339, which allows more.
+ */
+function isStrictDateTime(s: unknown): boolean {
+  const m = typeof s === 'string' && /^(.{10})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))$/.exec(s);
+  if (!m || !isDate(m[1])) return false;
+  const offsetOk = m[6] === 'Z' || (Number(m[7]) <= 23 && Number(m[8]) <= 59);
+  return Number(m[2]) <= 23 && Number(m[3]) <= 59 && Number(m[4]) <= 59 && offsetOk;
+}
+
 /** Why resource annotations or a size can't be sent, or null if they can. Checked at startup (`resources/index.ts`). */
 export function annotationsProblem(annotations: unknown, size?: unknown): string | null {
   if (size !== undefined && !(Number.isSafeInteger(size) && (size as number) >= 0))
@@ -85,7 +96,7 @@ export function annotationsProblem(annotations: unknown, size?: unknown): string
     return 'audience must list user and/or assistant, each once';
   if (priority !== undefined && !(typeof priority === 'number' && priority >= 0 && priority <= 1))
     return 'priority must be a number from 0 to 1';
-  if (lastModified !== undefined && !isDateTime(lastModified))
+  if (lastModified !== undefined && !isStrictDateTime(lastModified))
     return 'lastModified must be an ISO 8601 date and time with an offset';
   return null;
 }

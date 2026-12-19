@@ -24,7 +24,7 @@ export function toolProblem(t: Tool): string | null {
   // MCP: an output schema describes structuredContent, which is always a JSON object.
   if (t.outputSchema && t.outputSchema.type !== 'object') return `Tool ${t.name}: outputSchema must have type "object"`;
   const schema =
-    schemaProblem(t.inputSchema, 'inputSchema') ??
+    schemaProblem(t.inputSchema, 'inputSchema', true) ??
     (t.outputSchema ? schemaProblem(t.outputSchema, 'outputSchema') : null);
   if (schema) return `Tool ${t.name}: ${schema}`;
   // Checked as clients will get them: the JSON that's sent, not the object (a toJSON could differ from it).
