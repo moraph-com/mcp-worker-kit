@@ -17,6 +17,7 @@
  * `c.user`. Reads are recorded in the audit trail like tool calls, under `resource:<name>`, never with the URI.
  */
 import type { Completer } from '../completions.ts';
+import type { Icon } from '../icons.ts';
 import type { User } from '../identity.ts';
 import type { ToolContext } from '../tools/types.ts';
 
@@ -41,6 +42,8 @@ interface Common {
   /** Unique among resources and templates, 1–128 characters of `A-Z a-z 0-9 _ - .`. Used in the audit trail. */
   name: string;
   title: string;
+  /** Shown next to the resource by clients that show icons (MCP 2025-11-25). Checked at startup. */
+  icons?: Icon[];
   description: string;
   mimeType: string;
   access: 'public' | 'signed_in' | ((user: User) => boolean);

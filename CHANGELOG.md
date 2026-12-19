@@ -21,6 +21,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Icons (MCP 2025-11-25): tools, prompts, resources, templates and the server can each list `icons`, which clients
+  that show icons put in their menus. Only `https:` and inline `data:image/` sources are accepted, checked when the
+  Worker starts.
 - Resources can be binary: `read` may return `{ blob }` with a `Uint8Array` (an image, a PDF), sent base64-encoded as
   MCP `blob` contents. A read that gives neither `text` nor `blob`, or both, gets the generic error.
 - Prompts can share audio (`userAudio`), sent base64-encoded to clients on MCP 2025-03-26 or later. An older client

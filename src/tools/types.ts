@@ -16,6 +16,7 @@ import type { Env } from '../env.ts';
 import type { User } from '../identity.ts';
 import type { Grant } from '../oauth.ts';
 import type { Schema } from './validate.ts';
+import type { Icon } from '../icons.ts';
 
 /** Everything a tool's `run` gets besides its arguments. */
 export interface ToolContext {
@@ -46,7 +47,7 @@ export interface ResourceLink {
 }
 
 /**
- * One MCP tool (MCP 2025-11-25 server/tools). `name`, `title`, `description`, `inputSchema`, `outputSchema` and
+ * One MCP tool (MCP 2025-11-25 server/tools). `name`, `title`, `icons`, `description`, `inputSchema`, `outputSchema` and
  * `annotations` are sent to clients by `tools/list`. `access`, `write`, `run` and `links` stay on the server.
  */
 
@@ -54,6 +55,8 @@ export interface Tool {
   /** Unique, 1–128 characters of `A-Z a-z 0-9 _ - .` (checked at startup in `tools/index.ts`). */
   name: string;
   title: string;
+  /** Shown next to the tool by clients that show icons (MCP 2025-11-25). Checked at startup. */
+  icons?: Icon[];
   /** What the tool does and when to use it. The assistant reads this to decide whether to call the tool. */
   description: string;
   /** The JSON Schema for the arguments. Enforced before `run`, so the subset `validate.ts` checks is what you can rely on. */

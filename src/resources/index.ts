@@ -6,6 +6,7 @@
  * the Worker starts, so a duplicate name or URI, or a malformed one, fails the deploy.
  */
 import { EXAMPLE_RESOURCES, EXAMPLE_TEMPLATES } from './examples.ts';
+import { iconProblem } from '../icons.ts';
 import { templateProblem, type Resource, type ResourceTemplate } from './types.ts';
 
 export const RESOURCES: Resource[] = [...EXAMPLE_RESOURCES];
@@ -20,6 +21,8 @@ for (const r of [...RESOURCES, ...RESOURCE_TEMPLATES]) {
     throw new Error(`Resource name ${JSON.stringify(r.name)} isn't valid (at most 55 characters of A-Z a-z 0-9 _ - .)`);
   if (names.has(r.name)) throw new Error(`Two resources are called ${r.name}`);
   names.add(r.name);
+  const icon = iconProblem(r.icons);
+  if (icon) throw new Error(`Resource ${r.name}: ${icon}`);
   const uri = 'uri' in r ? r.uri : r.uriTemplate;
   if (!/^[a-z][a-z0-9+.-]*:\S+$/.test(uri)) throw new Error(`Resource ${r.name} has a malformed URI`);
   if (uris.has(uri)) throw new Error(`Two resources share ${uri}`);
