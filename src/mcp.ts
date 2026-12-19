@@ -456,7 +456,8 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
         serverInfo: SERVER,
         instructions: instructions(
           c.user ? c.user.name : null,
-          resourcesFor(c.user).resources.some((r) => r.uri === 'kit://server/about'),
+          // Only the about resource's own rule is asked, so another resource's access check can't affect initialize.
+          RESOURCES.some((r) => r.uri === 'kit://server/about' && admits(r.access, c.user)),
         ),
       });
     }

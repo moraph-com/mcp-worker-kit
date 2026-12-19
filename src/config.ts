@@ -7,6 +7,7 @@
  * for minutes, and a hard cap on how long a connection lasts without the person signing in again.
  */
 import { iconProblem, type Icon } from './icons.ts';
+import { clean } from './util.ts';
 
 /**
  * Sent as `serverInfo` on `initialize`, and shown on the info and consent pages. Add `icons` (MCP 2025-11-25, `src/icons.ts`) for clients
@@ -45,7 +46,9 @@ export const SCOPES: Record<string, string> = {
  * @param about - Whether this caller can read `kit://server/about`, so the instructions can point to it.
  */
 export function instructions(who: string | null, about = false): string {
-  return `This server answers from live data${who ? `, as ${who}, limited to what that account may see and do` : ' (public information only: connect to /mcp and sign in for more)'}.
+  // The name comes from the identity provider: one line, cut short, so it can't add instructions of its own.
+  const name = who === null ? '' : clean(who, 100);
+  return `This server answers from live data${who !== null ? `, as ${name || 'the signed-in person'}, limited to what that account may see and do` : ' (public information only: connect to /mcp and sign in for more)'}.
 - Quote what tools return exactly; never invent records, people or commitments.
 ${about ? '- Read kit://server/about for the tools, prompts and resources available here.\n' : ''}- Before any tool that changes something (not read-only), confirm the details with the person.
 - Approvals, access changes and payments happen on the service's own website, not through these tools.`;
