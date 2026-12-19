@@ -8,9 +8,11 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { LIST_PAGE_SIZE } from '../src/config.ts';
 import { PROMPTS } from '../src/prompts/index.ts';
 import { userAudio, userImage, userResource } from '../src/prompts/types.ts';
 import { RESOURCES } from '../src/resources/index.ts';
+import { TOOLS } from '../src/tools/index.ts';
 import { ORIGIN, connect, setup } from './helpers.ts';
 
 type Kit = ReturnType<typeof setup>;
@@ -135,6 +137,36 @@ describe('the official MCP SDK client', () => {
       await client.close();
       RESOURCES.splice(RESOURCES.indexOf(resource), 1);
       PROMPTS.splice(PROMPTS.indexOf(prompt), 1);
+    }
+  });
+
+  it('pages through a long tool list with nextCursor', async () => {
+    const extra = Array.from({ length: LIST_PAGE_SIZE + 50 }, (_, i) => ({
+      name: `test_page_tool_${i}`,
+      title: 'Page test',
+      description: 'For paging.',
+      inputSchema: { type: 'object' as const, properties: {} },
+      access: 'public' as const,
+      run: async () => ({}),
+    }));
+    TOOLS.push(...extra);
+    const client = await sdkClient(setup(), '/public');
+    try {
+      const names: string[] = [];
+      let cursor: string | undefined;
+      let pages = 0;
+      do {
+        const page = await client.listTools(cursor ? { cursor } : {});
+        names.push(...page.tools.map((t) => t.name));
+        cursor = page.nextCursor;
+        pages++;
+      } while (cursor);
+      assert.ok(pages >= 2);
+      for (const t of extra) assert.ok(names.includes(t.name), t.name);
+      assert.equal(new Set(names).size, names.length);
+    } finally {
+      await client.close();
+      TOOLS.splice(TOOLS.indexOf(extra[0]!), extra.length);
     }
   });
 });
