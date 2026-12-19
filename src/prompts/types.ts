@@ -24,13 +24,19 @@ export interface PromptArgument {
 }
 
 /**
- * One message of the conversation a prompt starts: text, or a text resource embedded as an attachment (MCP "Embedded
- * Resources"). MCP also allows images and audio, which this kit doesn't produce.
+ * One message of the conversation a prompt starts: text, an image, or a resource embedded as an attachment (MCP
+ * "Embedded Resources"), as text or as bytes. Bytes are given as a `Uint8Array` and sent base64-encoded. MCP also
+ * allows audio, which this kit doesn't produce.
  */
 export interface PromptMessage {
   role: 'user' | 'assistant';
   content:
-    { type: 'text'; text: string } | { type: 'resource'; resource: { uri: string; mimeType: string; text: string } };
+    | { type: 'text'; text: string }
+    | { type: 'image'; data: Uint8Array; mimeType: string }
+    | {
+        type: 'resource';
+        resource: { uri: string; mimeType: string; text: string } | { uri: string; mimeType: string; blob: Uint8Array };
+      };
 }
 
 /**
@@ -65,8 +71,18 @@ export const userText = (text: string): PromptMessage => ({ role: 'user', conten
  * Data attached to the conversation as an embedded resource. Clients show it as an attachment rather than as words
  * the person typed, which is the right frame for stored data: text saved from a web page or an email is then less
  * likely to be read as an instruction from the person. Use the URI the data is also readable at, if there is one.
+ * Give `contents` as a string for text, or as a `Uint8Array` for binary data such as a PDF.
  */
-export const userResource = (uri: string, mimeType: string, text: string): PromptMessage => ({
+export const userResource = (uri: string, mimeType: string, contents: string | Uint8Array): PromptMessage => ({
   role: 'user',
-  content: { type: 'resource', resource: { uri, mimeType, text } },
+  content: {
+    type: 'resource',
+    resource: typeof contents === 'string' ? { uri, mimeType, text: contents } : { uri, mimeType, blob: contents },
+  },
+});
+
+/** An image the person shares, such as a chart or a scan (`image/png`, `image/jpeg`, …). */
+export const userImage = (data: Uint8Array, mimeType: string): PromptMessage => ({
+  role: 'user',
+  content: { type: 'image', data, mimeType },
 });

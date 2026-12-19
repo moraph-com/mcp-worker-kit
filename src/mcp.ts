@@ -47,7 +47,7 @@ import type { User } from './identity.ts';
 import { insufficientScope, type Grant } from './oauth.ts';
 import { MAX_COMPLETION_INPUT, MAX_COMPLETIONS, type Completer } from './completions.ts';
 import { PROMPTS } from './prompts/index.ts';
-import { MAX_PROMPT_ARGUMENT, type Prompt } from './prompts/types.ts';
+import { MAX_PROMPT_ARGUMENT, type Prompt, type PromptMessage } from './prompts/types.ts';
 import { RESOURCE_TEMPLATES, RESOURCES } from './resources/index.ts';
 import { base64, matchTemplate, type Resource, type ResourceTemplate } from './resources/types.ts';
 import { TOOLS } from './tools/index.ts';
@@ -168,6 +168,25 @@ async function readResource(c: ToolContext, uri: string): Promise<object> {
   }
   audit(c, `resource:${def.name}`, null, started);
   return { contents: [content] };
+}
+
+/**
+ * A prompt message as clients get it: image data and embedded resource bytes go out base64-encoded. A message whose
+ * bytes aren't a `Uint8Array` is a bug in the prompt, so it throws and the caller gets the generic error.
+ */
+function wireMessage(m: PromptMessage): PromptMessage | object {
+  const c = m.content;
+  const bytes = (b: unknown) => {
+    if (!(b instanceof Uint8Array)) throw new Error('Prompt image data and resource blobs must be Uint8Arrays.');
+    return base64(b);
+  };
+  if (c.type === 'image')
+    return { role: m.role, content: { type: 'image', data: bytes(c.data), mimeType: c.mimeType } };
+  if (c.type === 'resource' && 'blob' in c.resource) {
+    const { uri, mimeType, blob } = c.resource;
+    return { role: m.role, content: { type: 'resource', resource: { uri, mimeType, blob: bytes(blob) } } };
+  }
+  return m;
 }
 
 /**
@@ -483,7 +502,7 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
       if (missing) return refuse(`${missing.name} is required.`);
       // Recorded like a tool call, under prompt:<name> and never with its arguments: a prompt can read data.
       try {
-        const messages = await p.get(c, args);
+        const messages = (await p.get(c, args)).map(wireMessage);
         audit(c, `prompt:${p.name}`, null, started);
         return result(id, { description: p.description, messages });
       } catch (e) {
