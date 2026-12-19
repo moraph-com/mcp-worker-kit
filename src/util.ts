@@ -85,13 +85,14 @@ export const esc = (s: unknown): string =>
 /**
  * One line of display text from untrusted input.
  *
- * Control characters become spaces, so a client name can't break a log line or a header. The result is trimmed and
+ * Control characters (C0 and C1) and Unicode line and paragraph separators become spaces, so a client name can't break
+ * a log line, a header, or the line it is quoted on (as in the `instructions` sent to assistants). The result is trimmed and
  * cut to `max` characters. Anything that isn't a string, number or boolean becomes `''`.
  */
 export const clean = (v: unknown, max = 200): string =>
   asText(v)
     // eslint-disable-next-line no-control-regex -- matching control characters is the point
-    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ')
     .trim()
     .slice(0, max);
 

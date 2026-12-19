@@ -34,6 +34,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
   an unknown or non-boolean tool hint. The tool checks are in `toolProblem` (`src/tools/index.ts`).
 - `kit://server/about` also lists the resources and templates the caller can read, and the `instructions` sent on
   `initialize` point to it when the caller can read it.
+- The signed-in person's name in the `instructions` is cleaned to one line of at most 100 characters, so a name from
+  the identity provider can't add instructions of its own. `clean()` now also turns C1 control characters and Unicode
+  line separators into spaces.
 - **Tests with the official client.** `npm test` runs the MCP SDK client against the server in-process
   (`test/sdk.test.ts`): tools with their output schemas checked by the SDK, links, binary resources, images, audio and
   attachments in prompts, resource hints and icons, on `/public` and signed in. `test/formats.test.ts` checks the
