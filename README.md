@@ -527,6 +527,8 @@ export const invoice: ResourceTemplate = {
   title: 'Invoice',
   description: 'One invoice of your organization, by number.',
   mimeType: 'application/json',
+  // Optional hints for clients: who it's for and how much it matters (0 to 1).
+  annotations: { audience: ['user', 'assistant'], priority: 0.6 },
   access: (user) => user.roles.includes('billing'), // or 'public' | 'signed_in'
   async read(c, { number }) {
     // Scope the query to the person. null means "not found", the same answer as for a URI that fits nothing.
