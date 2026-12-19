@@ -34,7 +34,9 @@ The kit is published by Fusion Center Labs, the open-source work of the [Moraph 
 - **Bring your own sign-in.** The server never checks a password. A small `IdentityProvider` interface asks your existing
   sign-in who the person is. Cloudflare Access and OpenID Connect (Okta, Auth0, Entra ID, Google, Keycloak) are built in.
 - **Read by default, write by consent.** People always grant `read`. `write` is a separate checkbox on the consent
-  screen, and read-only connections never see write tools.
+  screen, and read-only connections never see write tools. One deliberate exception: `my_connections` and
+  `revoke_connection` work on read-only connections too, so a person can always end their own connections from the
+  assistant.
 - **Arguments checked before tools run.** Each tool's `inputSchema` is enforced, so a tool only ever sees arguments that
   fit it. Mistakes go back to the assistant as a message it can act on.
 - **Every call recorded, never its contents.** `tool_calls` keeps who, which tool, the outcome and the time taken,
@@ -103,7 +105,8 @@ wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate
 
 ### Prerequisites
 
-Node 22.18 or later (`engines` in `package.json`) and a Cloudflare account.
+Node 22.18 or later (`engines` in `package.json`) and a Cloudflare account. Sign Wrangler in to it first with
+`npx wrangler login`.
 
 ### Install and deploy to your account
 
@@ -141,19 +144,20 @@ says. Never set it anywhere else.
 
 ### Environment variables and secrets
 
-| Setting                                | Where                            | What                                                                          |
-| -------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------- |
-| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`     | `vars` in `wrangler.jsonc`       | Turn on Cloudflare Access sign-in ([below](#plugging-in-your-sign-in))        |
-| `ADMIN_EMAILS`                         | `vars`                           | Comma-separated emails with the `admin` role under Access or OpenID Connect   |
-| `OIDC_ISSUER`, `OIDC_CLIENT_ID`        | `vars`                           | Turn on OpenID Connect sign-in ([below](#plugging-in-your-sign-in))           |
-| `OIDC_CLIENT_SECRET`                   | `wrangler secret put`            | The OpenID Connect client secret, for a confidential client                   |
-| `OIDC_ALLOWED_DOMAINS`, `_EMAILS`      | `vars`                           | Who may sign in through OpenID Connect (verified emails); one is required     |
-| `OIDC_ALLOW_ANY_USER`                  | `vars`                           | `1`: anyone the provider signs in, only for a provider that limits sign-in    |
-| `ALLOWED_ORIGINS`                      | `vars`                           | Browser origins allowed to call `/mcp` and `/public` besides this one, or `*` |
-| `IP_SALT`                              | `wrangler secret put`            | Salt for the per-network keys stored with registrations and sign-in attempts  |
-| `RATE_LIMITER`                         | `ratelimits` in `wrangler.jsonc` | Optional rate limit: anonymous endpoints per network, `/mcp` per connection   |
-| `DEV_LOGIN`                            | `.dev.vars` only                 | `1` turns on the development sign-in, on localhost only                       |
-| Lifetimes, limits, scopes, server name | `src/config.ts`                  | Access token 1 h, refresh 30 days, connection 30 days max, audit 13 months, … |
+| Setting                                | Where                            | What                                                                              |
+| -------------------------------------- | -------------------------------- | --------------------------------------------------------------------------------- |
+| `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`     | `vars` in `wrangler.jsonc`       | Turn on Cloudflare Access sign-in ([below](#plugging-in-your-sign-in))            |
+| `ADMIN_EMAILS`                         | `vars`                           | Comma-separated emails with the `admin` role under Access or OpenID Connect       |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`        | `vars`                           | Turn on OpenID Connect sign-in ([below](#plugging-in-your-sign-in))               |
+| `OIDC_CLIENT_SECRET`                   | `wrangler secret put`            | The OpenID Connect client secret, for a confidential client                       |
+| `OIDC_ALLOWED_DOMAINS`, `_EMAILS`      | `vars`                           | OIDC sign-in allowlist (verified emails): required unless `OIDC_ALLOW_ANY_USER=1` |
+| `OIDC_SCOPES`                          | `vars`                           | Scopes asked of the provider (default `openid email profile`)                     |
+| `OIDC_ALLOW_ANY_USER`                  | `vars`                           | `1`: anyone the provider signs in, only for a provider that limits sign-in        |
+| `ALLOWED_ORIGINS`                      | `vars`                           | Browser origins allowed to call `/mcp` and `/public` besides this one, or `*`     |
+| `IP_SALT`                              | `wrangler secret put`            | Salt for the per-network keys stored with registrations and sign-in attempts      |
+| `RATE_LIMITER`                         | `ratelimits` in `wrangler.jsonc` | Optional rate limit: anonymous endpoints per network, `/mcp` per connection       |
+| `DEV_LOGIN`                            | `.dev.vars` only                 | `1` turns on the development sign-in, on localhost only                           |
+| Lifetimes, limits, scopes, server name | `src/config.ts`                  | Access token 1 h, refresh 30 days, connection 30 days max, audit 13 months, …     |
 
 ### Tests and checks
 
@@ -162,7 +166,7 @@ npm test               # node:test against an in-memory D1 stand-in (node:sqlite
 npm run typecheck
 npm run lint           # ESLint with type-aware typescript-eslint rules
 npm run format         # Prettier, rewrites files (format:check only checks)
-npm run check          # typecheck, lint, format check and tests: what CI runs, less the bundle step
+npm run check          # typecheck, lint, format check and tests: what CI runs, less the bundle step and test:workerd
 npm run test:workerd   # smoke check + the official MCP SDK client, against the Worker in Cloudflare's runtime
 ```
 
@@ -338,16 +342,20 @@ The pattern this kit is built for:
 
 **Cloudflare Access.** Create an Access application that covers `https://<your-host>/oauth/continue`, and only that
 path, because assistants call the other endpoints directly and can't pass an Access login. Set `ACCESS_TEAM_DOMAIN` to
-your team domain and `ACCESS_AUD` to the application's AUD tag. The Worker verifies the `Cf-Access-Jwt-Assertion`
+your team domain, the full host (for example `yourteam.cloudflareaccess.com`), and `ACCESS_AUD` to the application's AUD tag. The Worker verifies the `Cf-Access-Jwt-Assertion`
 JWT: an RS256 signature against your team's published keys (cached, refetched when Access rotates them, and used through an outage for at most a day), then
 audience, issuer and expiry. `ADMIN_EMAILS` gives listed people the `admin` role, re-read on every call. Access is
 only asked at sign-in, so `GRANT_MAX_DAYS` decides how long a connection outlives someone's removal from Access. To
-cut someone off sooner, set `users.disabled_at`.
+cut someone off sooner, set `users.disabled_at`:
+`npx wrangler d1 execute mcp-worker-kit --remote --command "UPDATE users SET disabled_at = datetime('now') WHERE email = 'name@example.com'"`.
+After changing `vars` for Access or OpenID Connect, run `npm run deploy` again.
 
 **OpenID Connect.** Register a web application at your provider with the redirect URI
 `https://<your-host>/oidc/callback`. Set `OIDC_ISSUER` to its issuer URL (for example `https://yourcompany.okta.com`
 or `https://login.microsoftonline.com/<tenant>/v2.0`) and `OIDC_CLIENT_ID` to the client id, put the client secret in
-with `npx wrangler secret put OIDC_CLIENT_SECRET`, and apply the migrations (`0003` adds the sign-in tables).
+with `npx wrangler secret put OIDC_CLIENT_SECRET`. Getting started has already applied every migration. An older
+deployment needs `npm run db:migrate` after upgrading: `0003` (0.5.0) adds the sign-in tables and `0004` (0.6.0) its
+limit.
 
 Then say **who may sign in**, because a provider will often sign in people who shouldn't use your server (anyone with a
 Google account, or anyone your tenant lets sign up). `OIDC_ALLOWED_DOMAINS` (for example `example.com`) admits verified
@@ -360,7 +368,8 @@ account made with a company address marked verified after the person has left.
 
 Sign-in uses the Authorization Code flow with PKCE, a `state` bound to the browser by a cookie and a `nonce`. It can
 only be started by a browser that is connecting an assistant (it has a request from `/oauth/authorize`, which is limited
-per network), so requests straight to `/oidc/login` store nothing. The ID
+per network), or by a person opening the connections page, whose sign-ins are limited per network on their own
+(60 open at once). Any other request straight to `/oidc/login` stores nothing. The ID
 token must be RS256-signed by a key from the provider's published key set, from the configured issuer, for this
 client, in date and carrying the nonce, or the sign-in is refused. The provider's discovery document must name the
 same issuer. `ADMIN_EMAILS` gives the `admin` role, but only for an email the provider marks as verified
@@ -424,7 +433,7 @@ export const listInvoices: Tool = {
           properties: {
             number: { type: 'string' },
             total: { type: 'number' },
-            due: { type: 'string', format: 'date' },
+            due: { type: ['string', 'null'], format: 'date' }, // a nullable column comes back as null
           },
           required: ['number', 'total'],
         },
