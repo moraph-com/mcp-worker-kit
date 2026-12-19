@@ -22,6 +22,12 @@ const serverIcon = iconProblem(SERVER.icons);
 if (serverIcon) throw new Error(`SERVER: ${serverIcon}`);
 
 /**
+ * Most items in one page of `tools/list`, `prompts/list`, `resources/list` or `resources/templates/list` (MCP
+ * pagination). A longer list ends each page with a `nextCursor`, which clients pass back for the next page.
+ */
+export const LIST_PAGE_SIZE = 100;
+
+/**
  * MCP protocol versions this server speaks, newest first. `initialize` answers with the client's version when it's
  * listed and with the newest one otherwise (MCP lifecycle, "Version Negotiation"). A request whose
  * `MCP-Protocol-Version` header names anything else gets 400 (MCP 2025-11-25 transports, "Protocol Version Header").

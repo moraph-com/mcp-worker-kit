@@ -32,6 +32,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   `maxLength` or with a repeated repeating group, an `outputSchema` that isn't `type: "object"`, a write tool that
   says `readOnlyHint: true` (which a client could run without asking), a read-only tool that says it's destructive, or
   an unknown or non-boolean tool hint. The tool checks are in `toolProblem` (`src/tools/index.ts`).
+- **Paged lists.** `tools/list`, `prompts/list`, `resources/list` and `resources/templates/list` come in pages of
+  `LIST_PAGE_SIZE` (100) with a `nextCursor` while more remain. A cursor the server didn't give gets `-32602`.
 - `kit://server/about` also lists the resources and templates the caller can read, and the `instructions` sent on
   `initialize` point to it when the caller can read it.
 - The signed-in person's name in the `instructions` is cleaned to one line of at most 100 characters, so a name from
@@ -44,9 +46,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- README: the Features list, the Security model, the Limits (lists aren't paged; the checker covers part of JSON
-  Schema) and the tool and resource examples cover the additions above. SECURITY.md names result checking and the
-  startup checks in its scope.
+- README: the Features list, the Security model, the Limits (the checker covers part of JSON Schema) and the tool
+  and resource examples cover the additions above. SECURITY.md names result checking and the startup checks in its
+  scope.
 
 ## [0.6.1] - 2026-12-19
 

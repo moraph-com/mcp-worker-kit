@@ -41,7 +41,7 @@
  * holds arguments, resource URIs or results, which can contain anything the person typed. That's why schema failures are recorded
  * with a fixed message instead of the validator's text, which can quote the caller's argument names.
  */
-import { PROTOCOLS, SERVER, instructions } from './config.ts';
+import { LIST_PAGE_SIZE, PROTOCOLS, SERVER, instructions } from './config.ts';
 import type { Env } from './env.ts';
 import type { User } from './identity.ts';
 import { insufficientScope, type Grant } from './oauth.ts';
@@ -172,6 +172,23 @@ async function readResource(c: ToolContext, uri: string): Promise<object> {
   }
   audit(c, `resource:${def.name}`, null, started);
   return { contents: [content] };
+}
+
+/**
+ * One page of a list (MCP pagination): at most {@link LIST_PAGE_SIZE} items from where `cursor` says, and a
+ * `nextCursor` when more remain. Cursors are opaque to clients; here one is `p` and the index of the page's first item.
+ * Each list is in a fixed order for a given caller, so a page continues where the last one stopped. A cursor this server
+ * didn't give gets -32602, as the spec asks.
+ */
+function paged(id: Id, key: string, items: object[], cursor: unknown): object {
+  let start = 0;
+  if (cursor !== undefined) {
+    const n = typeof cursor === 'string' && /^p[1-9]\d{0,8}$/.test(cursor) ? Number(cursor.slice(1)) : NaN;
+    if (!(n <= items.length)) return rpcError(id, INVALID_PARAMS, 'Invalid cursor.');
+    start = n;
+  }
+  const end = start + LIST_PAGE_SIZE;
+  return result(id, { [key]: items.slice(start, end), ...(end < items.length ? { nextCursor: `p${end}` } : {}) });
 }
 
 /**
@@ -464,7 +481,7 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
     case 'ping':
       return result(id, {});
     case 'tools/list':
-      return result(id, { tools: toolsFor(c.user, c.scopes).map(listed) });
+      return paged(id, 'tools', toolsFor(c.user, c.scopes).map(listed), params.cursor);
     case 'tools/call': {
       if (typeof params.name !== 'string') return rpcError(id, INVALID_PARAMS, 'name must be text.');
       const t = TOOLS.find((x) => x.name === params.name);
@@ -481,9 +498,9 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
       return result(id, await call(c, t, params.arguments ?? {}));
     }
     case 'resources/list':
-      return result(id, { resources: resourcesFor(c.user).resources.map(listedResource) });
+      return paged(id, 'resources', resourcesFor(c.user).resources.map(listedResource), params.cursor);
     case 'resources/templates/list':
-      return result(id, { resourceTemplates: resourcesFor(c.user).templates.map(listedTemplate) });
+      return paged(id, 'resourceTemplates', resourcesFor(c.user).templates.map(listedTemplate), params.cursor);
     case 'completion/complete':
       return complete(c, id, params);
     case 'resources/read': {
@@ -501,7 +518,7 @@ async function handle(c: ToolContext, msg: unknown, inBatch: boolean): Promise<o
       return result(id, out);
     }
     case 'prompts/list':
-      return result(id, { prompts: promptsFor(c.user).map(listedPrompt) });
+      return paged(id, 'prompts', promptsFor(c.user).map(listedPrompt), params.cursor);
     case 'prompts/get': {
       // A hidden prompt gets the same answer as one that doesn't exist, so its name gives nothing away.
       if (typeof params.name !== 'string') return rpcError(id, INVALID_PARAMS, 'name must be text.');
