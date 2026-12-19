@@ -71,12 +71,16 @@ export interface ResourceTemplate extends Common {
 }
 
 /**
- * Base64 for a binary resource's `blob`. Built in pieces, because `String.fromCharCode(...bytes)` on a large array
- * overflows the call stack.
+ * Base64 for a binary resource's `blob`. Uses the runtime's native `Uint8Array.prototype.toBase64` where there is one
+ * (about a millisecond for 2 MB). Elsewhere it builds the string in 32 KiB pieces with `fromCharCode.apply`: spreading
+ * the bytes instead takes seconds for a few megabytes, and one call on the whole array overflows the call stack.
  */
 export function base64(bytes: Uint8Array): string {
+  const native = (bytes as Uint8Array & { toBase64?: () => string }).toBase64;
+  if (typeof native === 'function') return native.call(bytes);
   let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000) as unknown as number[]);
   return btoa(s);
 }
 

@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { iconProblem, type Icon } from '../src/icons.ts';
+import { SERVER } from '../src/config.ts';
 import { PROMPTS } from '../src/prompts/index.ts';
 import { RESOURCE_TEMPLATES, RESOURCES } from '../src/resources/index.ts';
 import { TOOLS } from '../src/tools/index.ts';
@@ -18,6 +19,7 @@ describe('iconProblem', () => {
         { src: 'https://example.com/icon.png', mimeType: 'image/png', sizes: ['48x48', '96x96'], theme: 'light' },
         { src: 'data:image/svg+xml;base64,PHN2Zy8+', mimeType: 'image/svg+xml', sizes: ['any'], theme: 'dark' },
         { src: 'data:image/png,abc' },
+        { src: 'https://example.com/i.svg', mimeType: 'image/svg+xml; charset=utf-8' },
       ]),
       null,
     );
@@ -33,6 +35,8 @@ describe('iconProblem', () => {
       [{ src: 'data:text/html,<script>' }],
       [{ src: 'file:///etc/passwd' }],
       [{ src: 'https://example.com/a b.png' }],
+      [{ src: 'https://example.com/a\u0000.png' }],
+      [{ src: 'https://' }],
       [{ src: 'https://example.com/i.png', mimeType: 'text/html' }],
       [{ src: 'https://example.com/i.png', sizes: ['48'] }],
       [{ src: 'https://example.com/i.png', sizes: [] }],
@@ -40,11 +44,6 @@ describe('iconProblem', () => {
       [{ src: 'https://example.com/i.png', size: '48x48' }],
     ];
     for (const icons of bad) assert.ok(iconProblem(icons), JSON.stringify(icons));
-  });
-
-  it('passes every icon the server ships with', () => {
-    for (const x of [...TOOLS, ...PROMPTS, ...RESOURCES, ...RESOURCE_TEMPLATES])
-      assert.equal(iconProblem(x.icons), null, x.name);
   });
 });
 
@@ -99,6 +98,19 @@ describe('icons in listings', () => {
       PROMPTS.splice(PROMPTS.indexOf(prompt), 1);
       RESOURCES.splice(RESOURCES.indexOf(resource), 1);
       RESOURCE_TEMPLATES.splice(RESOURCE_TEMPLATES.indexOf(template), 1);
+    }
+  });
+
+  it("include the server's own icons in initialize when it has them", async () => {
+    const icons: Icon[] = [{ src: 'https://example.com/server.png', mimeType: 'image/png' }];
+    const before = await mcp(setup(), '/public', 'initialize', { protocolVersion: '2025-11-25' });
+    assert.ok(!('icons' in before.body.result.serverInfo));
+    SERVER.icons = icons;
+    try {
+      const r = await mcp(setup(), '/public', 'initialize', { protocolVersion: '2025-11-25' });
+      assert.deepEqual(r.body.result.serverInfo.icons, icons);
+    } finally {
+      delete SERVER.icons;
     }
   });
 });

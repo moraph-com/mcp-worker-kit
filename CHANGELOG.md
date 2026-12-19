@@ -7,6 +7,11 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- Fixes from an independent review of the unreleased binary content and icons. Base64 uses the runtime's native
+  encoder where there is one, and a fallback that encodes 2 MB in about a second instead of several. A malformed prompt
+  message (an image with no `mimeType`, an attachment with both `text` and `blob`, an unknown role or content type) now
+  gets the generic error and is audited as a failure, instead of reaching the client. Icons refuse control characters
+  in `src` and accept a `mimeType` with parameters.
 - Tool results: what is checked against `outputSchema` is exactly the JSON the client gets, so `NaN` (sent as `null`)
   or a `toJSON()` can't slip past the check, and a field left `undefined` no longer fails it. Links go out only to
   clients on MCP 2025-06-18 or later, since older ones reject a result with `resource_link` content. Each link must have

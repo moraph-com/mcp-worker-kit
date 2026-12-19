@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { RESOURCE_TEMPLATES, RESOURCES } from '../src/resources/index.ts';
-import { matchTemplate, templateProblem } from '../src/resources/types.ts';
+import { base64, matchTemplate, templateProblem } from '../src/resources/types.ts';
 import { ToolError } from '../src/tools/types.ts';
 import { connect, mcp, setup, type Kit } from './helpers.ts';
 
@@ -232,6 +232,20 @@ describe('resource audit trail', () => {
       );
     } finally {
       for (const r of added) RESOURCES.splice(RESOURCES.indexOf(r), 1);
+    }
+  });
+});
+
+describe('base64', () => {
+  it('matches Buffer for views, empty input and large input, with and without the native encoder', () => {
+    const big = Uint8Array.from({ length: 200_000 }, (_, i) => (i * 31) % 256);
+    const inputs = [new Uint8Array(0), big, big.subarray(3, 70_003), Buffer.from(big.subarray(10, 1_000))];
+    for (const bytes of inputs) {
+      const expected = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('base64');
+      assert.equal(base64(bytes), expected);
+      // An own toBase64 of undefined hides the runtime's, so the fallback path runs.
+      Object.defineProperty(bytes, 'toBase64', { value: undefined });
+      assert.equal(base64(bytes), expected);
     }
   });
 });

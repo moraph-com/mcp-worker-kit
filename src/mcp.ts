@@ -179,22 +179,36 @@ async function readResource(c: ToolContext, uri: string): Promise<object> {
  * is refused for a client older than MCP 2025-03-26, which can't take it. A message whose
  * bytes aren't a `Uint8Array` is a bug in the prompt, so it throws and the caller gets the generic error.
  */
-function wireMessage(m: PromptMessage, protocol: string): PromptMessage | object {
-  const c = m.content;
-  const bytes = (b: unknown) => {
-    if (!(b instanceof Uint8Array))
-      throw new Error('Prompt image or audio data and resource blobs must be Uint8Arrays.');
-    return base64(b);
+function wireMessage(m: PromptMessage, protocol: string): object {
+  const wrong = (what: string): never => {
+    throw new Error(`A prompt message is malformed: ${what}.`);
   };
-  if (c.type === 'audio' && protocol < AUDIO_ADDED)
-    throw new ToolError(`This prompt includes audio, which needs a client on MCP ${AUDIO_ADDED} or later.`);
-  if (c.type === 'image' || c.type === 'audio')
-    return { role: m.role, content: { type: c.type, data: bytes(c.data), mimeType: c.mimeType } };
-  if (c.type === 'resource' && 'blob' in c.resource) {
-    const { uri, mimeType, blob } = c.resource;
-    return { role: m.role, content: { type: 'resource', resource: { uri, mimeType, blob: bytes(blob) } } };
+  const str = (v: unknown, what: string) => (typeof v === 'string' ? v : wrong(`${what} must be a string`));
+  const bytes = (b: unknown) => (b instanceof Uint8Array ? base64(b) : wrong('bytes must be a Uint8Array'));
+  const { role, content } = (m ?? {}) as unknown as Partial<Record<string, unknown>>;
+  if (role !== 'user' && role !== 'assistant') wrong('role must be user or assistant');
+  const c = (content ?? {}) as Partial<Record<string, unknown>>;
+  switch (c.type) {
+    case 'text':
+      return { role, content: { type: 'text', text: str(c.text, 'text') } };
+    case 'audio':
+      if (protocol < AUDIO_ADDED)
+        throw new ToolError(`This prompt includes audio, which needs a client on MCP ${AUDIO_ADDED} or later.`);
+    // falls through
+    case 'image':
+      return { role, content: { type: c.type, data: bytes(c.data), mimeType: str(c.mimeType, 'mimeType') } };
+    case 'resource': {
+      const r = (c.resource ?? {}) as Partial<Record<string, unknown>>;
+      const head = { uri: str(r.uri, 'uri'), mimeType: str(r.mimeType, 'mimeType') };
+      if (typeof r.text === 'string' && r.blob === undefined)
+        return { role, content: { type: 'resource', resource: { ...head, text: r.text } } };
+      if (r.blob !== undefined && r.text === undefined)
+        return { role, content: { type: 'resource', resource: { ...head, blob: bytes(r.blob) } } };
+      return wrong('an embedded resource needs either text or blob');
+    }
+    default:
+      return wrong('unknown content type');
   }
-  return m;
 }
 
 /**
