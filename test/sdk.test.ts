@@ -9,7 +9,7 @@ import { describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { PROMPTS } from '../src/prompts/index.ts';
-import { userImage, userResource } from '../src/prompts/types.ts';
+import { userAudio, userImage, userResource } from '../src/prompts/types.ts';
 import { RESOURCES } from '../src/resources/index.ts';
 import { ORIGIN, connect, setup } from './helpers.ts';
 
@@ -101,7 +101,11 @@ describe('the official MCP SDK client', () => {
       description: 'An image and a PDF.',
       icons: [{ src: 'data:image/svg+xml;base64,PHN2Zy8+', mimeType: 'image/svg+xml', sizes: ['any'] }],
       access: 'public' as const,
-      get: async () => [userImage(bytes, 'image/png'), userResource('kit://test/doc', 'application/pdf', bytes)],
+      get: async () => [
+        userImage(bytes, 'image/png'),
+        userResource('kit://test/doc', 'application/pdf', bytes),
+        userAudio(bytes, 'audio/wav'),
+      ],
     };
     RESOURCES.push(resource);
     PROMPTS.push(prompt);
@@ -119,12 +123,14 @@ describe('the official MCP SDK client', () => {
       const got = await client.getPrompt({ name: 'test_pictures' });
       assert.deepEqual(
         got.messages.map((m) => m.content.type),
-        ['image', 'resource'],
+        ['image', 'resource', 'audio'],
       );
       const image = got.messages[0].content as { data: string };
       assert.deepEqual(new Uint8Array(Buffer.from(image.data, 'base64')), bytes);
       const pdf = got.messages[1].content as { resource: { blob: string } };
       assert.deepEqual(new Uint8Array(Buffer.from(pdf.resource.blob, 'base64')), bytes);
+      const audio = got.messages[2]!.content as { data: string; mimeType: string };
+      assert.deepEqual([new Uint8Array(Buffer.from(audio.data, 'base64')), audio.mimeType], [bytes, 'audio/wav']);
     } finally {
       await client.close();
       RESOURCES.splice(RESOURCES.indexOf(resource), 1);
