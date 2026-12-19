@@ -23,6 +23,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - Resources can be binary: `read` may return `{ blob }` with a `Uint8Array` (an image, a PDF), sent base64-encoded as
   MCP `blob` contents. A read that gives neither `text` nor `blob`, or both, gets the generic error.
+- Prompts can share audio (`userAudio`), sent base64-encoded to clients on MCP 2025-03-26 or later. An older client
+  gets an error that says so, not a message it can't read.
 - Prompts can share images (`userImage`) and attach binary data (`userResource` with a `Uint8Array`, such as a
   PDF). The bytes go out base64-encoded.
 - Tools can add links to resources to their results (`links`, sent as MCP `resource_link` content after the text).

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { PROMPTS } from '../src/prompts/index.ts';
-import { userImage, userResource, userText } from '../src/prompts/types.ts';
+import { userAudio, userImage, userResource, userText } from '../src/prompts/types.ts';
 import { ToolError } from '../src/tools/types.ts';
 import { connect, mcp, setup } from './helpers.ts';
 
@@ -265,6 +265,35 @@ describe('prompts with their own rules', () => {
         { tool: 'prompt:test_pictures', ok: 1 },
         { tool: 'prompt:test_wrong_bytes', ok: 0 },
       ]);
+    });
+  });
+
+  it('send audio to clients on MCP 2025-03-26 or later, and refuse older ones', async () => {
+    const voice = {
+      name: 'test_voice',
+      title: 'Voice note',
+      description: 'A recording.',
+      access: 'public' as const,
+      get: async () => [userAudio(new Uint8Array([82, 73, 70, 70]), 'audio/wav')],
+    };
+    await withPrompts([voice], async () => {
+      const k = setup();
+      const get = (protocol?: string) => mcp(k, '/public', 'prompts/get', { name: 'test_voice' }, undefined, protocol);
+      for (const protocol of ['2025-11-25', '2025-03-26', undefined]) {
+        const r = await get(protocol);
+        assert.deepEqual(
+          r.body.result.messages,
+          [{ role: 'user', content: { type: 'audio', data: 'UklGRg==', mimeType: 'audio/wav' } }],
+          String(protocol),
+        );
+      }
+      const old = await get('2024-11-05');
+      assert.equal(old.body.error.code, -32602);
+      assert.match(old.body.error.message, /audio.*2025-03-26/);
+      assert.deepEqual(
+        k.rows('SELECT ok FROM tool_calls ORDER BY id').map((r) => r.ok),
+        [1, 1, 1, 0],
+      );
     });
   });
 
