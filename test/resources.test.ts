@@ -192,6 +192,48 @@ describe('resource audit trail', () => {
       for (const r of failing) RESOURCES.splice(RESOURCES.indexOf(r), 1);
     }
   });
+
+  it('send binary contents as a base64 blob, and refuse a read that gives neither or both', async () => {
+    const k = setup();
+    // Every byte value, and more than one 32 KiB piece of base64(), so the chunking is exercised.
+    const bytes = Uint8Array.from({ length: 70_000 }, (_, i) => (i * 7) % 256);
+    const res = (name: string, out: unknown) => ({
+      name,
+      uri: `kit://test/${name}`,
+      title: name,
+      description: 'Test.',
+      mimeType: 'application/octet-stream',
+      access: 'public' as const,
+      read: async () => out as never,
+    });
+    const added = [
+      res('bin', { blob: bytes }),
+      res('png', { blob: new Uint8Array([137, 80, 78, 71]), mimeType: 'image/png' }),
+      res('both', { text: 'x', blob: bytes }),
+      res('neither', {}),
+      res('array', { blob: [1, 2, 3] }),
+      res('badtype', { text: 'x', mimeType: 7 }),
+    ];
+    RESOURCES.push(...added);
+    try {
+      const bin = await read(k, 'kit://test/bin');
+      assert.deepEqual(Object.keys(bin.body.result.contents[0]).sort(), ['blob', 'mimeType', 'uri']);
+      assert.equal(bin.body.result.contents[0].mimeType, 'application/octet-stream');
+      assert.deepEqual(new Uint8Array(Buffer.from(bin.body.result.contents[0].blob, 'base64')), bytes);
+      const png = await read(k, 'kit://test/png');
+      assert.deepEqual(png.body.result.contents, [{ uri: 'kit://test/png', mimeType: 'image/png', blob: 'iVBORw==' }]);
+      for (const bad of ['both', 'neither', 'array', 'badtype']) {
+        const r = await read(k, `kit://test/${bad}`);
+        assert.equal(r.body.error.code, -32603, bad);
+      }
+      assert.deepEqual(
+        k.rows('SELECT tool, ok FROM tool_calls ORDER BY id').map((r) => r.ok),
+        [1, 1, 0, 0, 0, 0],
+      );
+    } finally {
+      for (const r of added) RESOURCES.splice(RESOURCES.indexOf(r), 1);
+    }
+  });
 });
 
 describe('matchTemplate', () => {

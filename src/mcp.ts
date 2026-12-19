@@ -49,7 +49,7 @@ import { MAX_COMPLETION_INPUT, MAX_COMPLETIONS, type Completer } from './complet
 import { PROMPTS } from './prompts/index.ts';
 import { MAX_PROMPT_ARGUMENT, type Prompt } from './prompts/types.ts';
 import { RESOURCE_TEMPLATES, RESOURCES } from './resources/index.ts';
-import { matchTemplate, type Resource, type ResourceTemplate, type ResourceText } from './resources/types.ts';
+import { base64, matchTemplate, type Resource, type ResourceTemplate } from './resources/types.ts';
 import { TOOLS } from './tools/index.ts';
 import { ToolError, type ResourceLink, type Tool, type ToolContext } from './tools/types.ts';
 import { check } from './tools/validate.ts';
@@ -148,9 +148,10 @@ async function readResource(c: ToolContext, uri: string): Promise<object> {
     audit(c, `resource:${def.name}`, 'Not available to this account.', started);
     return { error: RESOURCE_NOT_FOUND };
   }
-  let out: ResourceText | null;
+  let content: object | null;
   try {
-    out = vars ? await (def as ResourceTemplate).read(c, vars) : await (def as Resource).read(c);
+    const out = vars ? await (def as ResourceTemplate).read(c, vars) : await (def as Resource).read(c);
+    content = out && { uri, mimeType: out.mimeType ?? def.mimeType, ...body(out) };
   } catch (e) {
     const message =
       e instanceof ToolError ? e.message : 'Something went wrong reading this resource. Try again shortly.';
@@ -161,12 +162,24 @@ async function readResource(c: ToolContext, uri: string): Promise<object> {
     audit(c, `resource:${def.name}`, message, started);
     return { error: e instanceof ToolError ? INVALID_PARAMS : INTERNAL_ERROR, message };
   }
-  if (!out) {
+  if (!content) {
     audit(c, `resource:${def.name}`, 'Not found.', started);
     return { error: RESOURCE_NOT_FOUND };
   }
   audit(c, `resource:${def.name}`, null, started);
-  return { contents: [{ uri, mimeType: out.mimeType ?? def.mimeType, text: out.text }] };
+  return { contents: [content] };
+}
+
+/**
+ * A resource's `text`, or its bytes as a base64 `blob`. A read that gives neither, or both, is a bug in the resource,
+ * so it throws and the caller gets the generic error.
+ */
+function body(out: object): { text: string } | { blob: string } {
+  const { text, blob, mimeType } = out as { text?: unknown; blob?: unknown; mimeType?: unknown };
+  if (mimeType !== undefined && typeof mimeType !== 'string') throw new Error('A resource mimeType must be a string.');
+  if (typeof text === 'string' && blob === undefined) return { text };
+  if (blob instanceof Uint8Array && text === undefined) return { blob: base64(blob) };
+  throw new Error('A resource read must give either text (a string) or blob (a Uint8Array).');
 }
 
 /**

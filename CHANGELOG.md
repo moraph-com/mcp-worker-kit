@@ -19,6 +19,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Resources can be binary: `read` may return `{ blob }` with a `Uint8Array` (an image, a PDF), sent base64-encoded as
+  MCP `blob` contents. A read that gives neither `text` nor `blob`, or both, gets the generic error.
 - Tools can add links to resources to their results (`links`, sent as MCP `resource_link` content after the text).
   `search_notes` links each note it found to `note://<id>`, so a client can open it. A `links` that throws is handled
   like any other tool bug.
