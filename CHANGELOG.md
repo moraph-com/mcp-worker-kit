@@ -37,6 +37,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- `test/formats.test.ts` checks the kit's copy of each format against ajv-formats itself (as the SDK client uses it)
+  on 60 sample values, so the two can't drift apart unnoticed.
 - The argument and result checker understands `const`, `exclusiveMinimum`/`exclusiveMaximum`, `pattern` and `format`
   (`date-time`, `date`, `email`, `uri`, `uuid`), which it used to pass on unchecked. A result whose `date-time` the
   official SDK would refuse is now caught on the server. An invalid `pattern` stops the Worker from starting.
