@@ -88,7 +88,7 @@ wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate
 | `src/clientmeta.ts`        | Client ID Metadata Documents: which URLs may be fetched, the fetch, the document's rules |
 | `src/identity.ts`          | `IdentityProvider`, Cloudflare Access, the development sign-in                           |
 | `src/oidc.ts`              | OpenID Connect sign-in: discovery, PKCE, ID token checks, sessions                       |
-| `src/tools/`               | Tool type, argument checking (`validate.ts`), example tools, the tool list               |
+| `src/tools/`               | Tool type, argument and result checks (`validate.ts`, `formats.ts`), examples, the list  |
 | `src/prompts/`             | Prompt type, example prompts, the prompt list                                            |
 | `src/resources/`           | Resource and template types, URI template matching, example resources, the lists         |
 | `src/config.ts`            | Server name, scopes, instructions sent to assistants, every lifetime and limit           |
