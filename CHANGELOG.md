@@ -5,6 +5,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-20
+
 ### Added
 
 - **Structured tool results.** Tools can declare an `outputSchema` (MCP 2025-06-18+), listed by `tools/list` so
@@ -320,7 +322,8 @@ First public release.
 - Tooling: TypeScript type checks, ESLint (typescript-eslint, type-aware), Prettier, `node:test` suite against an
   in-memory D1, CI on Node 22 and 24 with SHA-pinned actions, Dependabot, issue and PR templates, Code of Conduct.
 
-[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.4...v0.6.0
 [0.5.4]: https://github.com/moraph-com/mcp-worker-kit/compare/v0.5.3...v0.5.4

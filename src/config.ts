@@ -16,7 +16,7 @@ import { clean } from './util.ts';
 export const SERVER: { name: string; title: string; version: string; icons?: Icon[] } = {
   name: 'mcp-worker-kit',
   title: 'MCP Worker Kit',
-  version: '0.6.1',
+  version: '0.7.0',
 };
 const serverIcon = iconProblem(SERVER.icons);
 if (serverIcon) throw new Error(`SERVER: ${serverIcon}`);
