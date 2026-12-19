@@ -39,7 +39,7 @@ repository's releases and advisories and apply fixes to your copy.
 ## Scope
 
 In scope: the OAuth server (`src/oauth.ts`), the MCP endpoint and tool filtering (`src/mcp.ts`), the identity
-providers (`src/identity.ts`), argument checking (`src/tools/validate.ts`), the shared helpers (`src/util.ts`), the
+providers (`src/identity.ts`), argument and result checking (`src/tools/validate.ts`, `formats.ts`), the startup checks on tools, prompts, resources and icons, the shared helpers (`src/util.ts`), the
 schema (`migrations/`), and anything else in this repository. That includes the claims in the README's
 "Security model": if the code doesn't do what it says there, that's a vulnerability.
 
