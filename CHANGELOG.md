@@ -12,6 +12,22 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [0.7.0] - 2026-12-20
 
+### Upgrading from 0.6
+
+Your own tools, prompts and resources may need a change. Each of these used to pass and now doesn't:
+
+- **The Worker refuses to start** with a tool whose `inputSchema` has a `pattern` without a `maxLength` beside it, or
+  a pattern that repeats a repeating group (`(a+)+`). It also refuses an invalid `pattern` anywhere in a tool schema, a
+  bound that isn't a number, an `outputSchema` that isn't `type: "object"`, and a `write: true` tool that says
+  `readOnlyHint: true`. The error names the tool. Add the `maxLength`, simplify the pattern or fix the hint.
+- **More of each schema is enforced.** `const`, `exclusiveMinimum`/`exclusiveMaximum`, `pattern` and the formats
+  `date-time`, `date`, `email`, `uri` and `uuid` were passed to clients unchecked; now arguments that don't fit them
+  are refused, and results that don't fit a tool's `outputSchema` get the generic error.
+- **Lists come in pages of 100** (`LIST_PAGE_SIZE`). Clients that follow `nextCursor`, as the MCP spec says they
+  should, see everything; a cursor the server didn't give is now refused with `-32602` instead of ignored.
+- **Malformed prompt messages and resource reads** (a missing `mimeType`, both `text` and `blob`) get the generic
+  error instead of reaching the client.
+
 ### Added
 
 - **Structured tool results.** Tools can declare an `outputSchema` (MCP 2025-06-18+), listed by `tools/list` so
