@@ -5,70 +5,45 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Fixed
-
-- Fixes from an independent review of the new checker keywords. Formats are checked exactly as the official SDK
-  checks them (ajv-formats, full mode): lowercase `t`/`z`, a space separator, `+0530` offsets, leap seconds, years
-  before 100 and `urn:uuid:` are accepted, and emails and URIs the SDK refuses are refused. The startup check covers
-  every place a schema can hold a pattern (`anyOf`, `additionalProperties`, `$defs`, `patternProperties` names, …),
-  and refuses bounds that aren't numbers, so one bad output schema can't break a client's whole tool list. An
-  `inputSchema` pattern needs a `maxLength` and can't repeat a repeating group. An undefined `const` counts as absent.
-- Fixes from an independent review of resource annotations and tool hint checks. A resource's `lastModified` must be
-  a real date and time: 30 February or hour 24, which `Date.parse` rolls over but clients refuse (failing the whole
-  listing), now stop the Worker from starting. Tool hints are checked as they're sent, so a `toJSON` can't differ from
-  what was checked, and a read-only tool can't also be destructive. A display `title` in tool annotations, which MCP
-  allows, is no longer refused.
-- Fixes from an independent review of the unreleased binary content and icons. Base64 uses the runtime's native
-  encoder where there is one, and a fallback that encodes 2 MB in about a second instead of several. A malformed prompt
-  message (an image with no `mimeType`, an attachment with both `text` and `blob`, an unknown role or content type) now
-  gets the generic error and is audited as a failure, instead of reaching the client. Icons refuse control characters
-  in `src` and accept a `mimeType` with parameters.
-- Tool results: what is checked against `outputSchema` is exactly the JSON the client gets, so `NaN` (sent as `null`)
-  or a `toJSON()` can't slip past the check, and a field left `undefined` no longer fails it. Links go out only to
-  clients on MCP 2025-06-18 or later, since older ones reject a result with `resource_link` content. Each link must have
-  a string `uri` and `name` and only its known fields are sent, so a link can't change its own block type. Strings are
-  only measured when a schema sets a length, so a long string in a result costs nothing to check. Found by an
-  independent review of the unreleased changes.
-- A field a tool's result has but its `outputSchema` doesn't list is logged as "isn't a known field", not "argument".
-- `test/sdk.test.ts` also reads a binary resource and gets a prompt with an image and a binary attachment, so the
-  official SDK client checks the new base64 contents against the MCP schema.
-- `test/sdk.test.ts` lists the tools before calling them signed in, so the SDK really checks those results against
-  their output schemas.
-
 ### Added
 
-- The `instructions` sent on `initialize` point assistants to `kit://server/about` when the caller can read it, so
-  they find the list of what's available.
-- `kit://server/about` also lists the resources and templates the caller can read, so an assistant learns about
-  `note://{id}` from the same place as the tools and prompts.
-- `test/formats.test.ts` checks the kit's copy of each format against ajv-formats itself (as the SDK client uses it)
-  on 60 sample values, so the two can't drift apart unnoticed.
-- The argument and result checker understands `const`, `exclusiveMinimum`/`exclusiveMaximum`, `pattern` and `format`
-  (`date-time`, `date`, `email`, `uri`, `uuid`), which it used to pass on unchecked. A result whose `date-time` the
-  official SDK would refuse is now caught on the server. An invalid `pattern` stops the Worker from starting.
-- A write tool that says `readOnlyHint: true`, which a client could run without asking the person, stops the Worker
-  from starting, as does an unknown or non-boolean tool hint. The checks are in `toolProblem` (`src/tools/index.ts`).
-- Resources and templates can carry annotations (`audience`, `priority`, `lastModified`), and a fixed resource its
-  `size` in bytes, sent with the listings so clients can decide what to show or load. Checked when the Worker starts.
-- Icons (MCP 2025-11-25): tools, prompts, resources, templates and the server can each list `icons`, which clients
-  that show icons put in their menus. Only `https:` and inline `data:image/` sources are accepted, checked when the
-  Worker starts.
-- Resources can be binary: `read` may return `{ blob }` with a `Uint8Array` (an image, a PDF), sent base64-encoded as
-  MCP `blob` contents. A read that gives neither `text` nor `blob`, or both, gets the generic error.
-- Prompts can share audio (`userAudio`), sent base64-encoded to clients on MCP 2025-03-26 or later. An older client
-  gets an error that says so, not a message it can't read.
-- Prompts can share images (`userImage`) and attach binary data (`userResource` with a `Uint8Array`, such as a
-  PDF). The bytes go out base64-encoded.
-- Tools can add links to resources to their results (`links`, sent as MCP `resource_link` content after the text).
-  `search_notes` links each note it found to `note://<id>`, so a client can open it. A `links` that throws is handled
-  like any other tool bug.
-- `npm test` runs the official MCP SDK client against the server in-process (`test/sdk.test.ts`): listing and
-  calling tools, with the SDK checking each result against its `outputSchema`, reading a resource and getting a
-  prompt, on `/public` and signed in. Until now the SDK was only used by `npm run test:workerd`.
-- Tools can declare an `outputSchema` (MCP 2025-06-18+), listed by `tools/list` so clients know the shape of
-  `structuredContent`. Every result is checked against it: one that doesn't fit is treated as a bug in the tool, so the
-  assistant gets the generic failure message and the mismatch is logged. `server_time`, `search_notes` and `create_note` have one as examples, and a
-  tool whose `outputSchema` isn't `type: "object"` stops the Worker at startup.
+- **Structured tool results.** Tools can declare an `outputSchema` (MCP 2025-06-18+), listed by `tools/list` so
+  clients know the shape of `structuredContent`. Every result is checked against it as the JSON the client gets (so
+  `NaN` or a `toJSON()` can't slip past): one that doesn't fit is treated as a bug in the tool, so the assistant gets
+  the generic failure message and the mismatch is logged. `server_time`, `search_notes` and `create_note` have one as
+  examples. A field the schema doesn't list is reported as "isn't a known field".
+- **Links in tool results.** Tools can add links to resources (`links`, sent as MCP `resource_link` content after the
+  text), only to clients on MCP 2025-06-18 or later, which accept them. Each link must have a string `uri` and `name`,
+  and only its known fields are sent. `search_notes` links each note it found to `note://<id>`.
+- **Binary content.** A resource's `read` may return `{ blob }` with a `Uint8Array` (an image, a PDF). Prompts can
+  share images (`userImage`), audio (`userAudio`, for clients on MCP 2025-03-26 or later; an older one gets an error
+  that says so) and binary attachments (`userResource` with a `Uint8Array`). Bytes go out base64-encoded, with the
+  runtime's native encoder where there is one. A malformed read or message (neither `text` nor `blob`, both, a missing
+  `mimeType`, an unknown role or content type) gets the generic error and is recorded as a failure.
+- **Icons** (MCP 2025-11-25): tools, prompts, resources, templates and the server can each list `icons`. Only `https:`
+  and inline `data:image/` sources are accepted, without control characters, checked when the Worker starts.
+- **Resource hints.** Resources and templates can carry annotations (`audience`, `priority`, `lastModified`, which
+  must be a real date and time), and a fixed resource its `size` in bytes, sent with the listings.
+- **More of JSON Schema checked.** The argument and result checker understands `const`,
+  `exclusiveMinimum`/`exclusiveMaximum`, `pattern` and `format` (`date-time`, `date`, `email`, `uri`, `uuid`, checked
+  exactly as the official SDK checks them), which it used to pass on unchecked.
+- **Startup checks on what clients are told.** The Worker refuses to start with a tool schema a client couldn't
+  compile (an invalid `pattern` anywhere in it, a bound that isn't a number), an `inputSchema` pattern without a
+  `maxLength` or with a repeated repeating group, an `outputSchema` that isn't `type: "object"`, a write tool that
+  says `readOnlyHint: true` (which a client could run without asking), a read-only tool that says it's destructive, or
+  an unknown or non-boolean tool hint. The tool checks are in `toolProblem` (`src/tools/index.ts`).
+- `kit://server/about` also lists the resources and templates the caller can read, and the `instructions` sent on
+  `initialize` point to it when the caller can read it.
+- **Tests with the official client.** `npm test` runs the MCP SDK client against the server in-process
+  (`test/sdk.test.ts`): tools with their output schemas checked by the SDK, links, binary resources, images, audio and
+  attachments in prompts, resource hints and icons, on `/public` and signed in. `test/formats.test.ts` checks the
+  kit's formats against ajv-formats itself on 60 sample values.
+
+### Changed
+
+- README: the Features list, the Security model, the Limits (lists aren't paged; the checker covers part of JSON
+  Schema) and the tool and resource examples cover the additions above. SECURITY.md names result checking and the
+  startup checks in its scope.
 
 ## [0.6.1] - 2026-12-19
 
