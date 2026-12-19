@@ -89,6 +89,9 @@ describe('the official MCP SDK client', () => {
       mimeType: 'application/octet-stream',
       access: 'public' as const,
       size: bytes.length,
+      icons: [
+        { src: 'https://example.com/bytes.png', mimeType: 'image/png', sizes: ['48x48'], theme: 'dark' as const },
+      ],
       annotations: { audience: ['assistant' as const], priority: 0.2, lastModified: '2026-12-20T09:30:00Z' },
       read: async () => ({ blob: bytes }),
     };
@@ -96,6 +99,7 @@ describe('the official MCP SDK client', () => {
       name: 'test_pictures',
       title: 'Pictures',
       description: 'An image and a PDF.',
+      icons: [{ src: 'data:image/svg+xml;base64,PHN2Zy8+', mimeType: 'image/svg+xml', sizes: ['any'] }],
       access: 'public' as const,
       get: async () => [userImage(bytes, 'image/png'), userResource('kit://test/doc', 'application/pdf', bytes)],
     };
@@ -106,6 +110,9 @@ describe('the official MCP SDK client', () => {
       // The SDK checks each result against the MCP schema and throws if it doesn't fit.
       const listed = (await client.listResources()).resources.find((r) => r.name === 'test_bytes');
       assert.deepEqual([listed?.size, listed?.annotations?.priority], [300, 0.2]);
+      assert.equal(listed?.icons?.[0]?.theme, 'dark');
+      const prompts = (await client.listPrompts()).prompts;
+      assert.equal(prompts.find((p) => p.name === 'test_pictures')?.icons?.[0]?.sizes?.[0], 'any');
       const read = await client.readResource({ uri: 'kit://test/bytes' });
       const blob = (read.contents[0] as { blob?: string }).blob ?? '';
       assert.deepEqual(new Uint8Array(Buffer.from(blob, 'base64')), bytes);
