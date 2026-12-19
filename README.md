@@ -49,6 +49,12 @@ The kit is published by Fusion Center Labs, the open-source work of the [Moraph 
   `find_notes` and `review_my_notes` (`src/prompts/examples.ts`).
 - **Resources.** Data an assistant reads by URI, fixed (`kit://server/about`) or through a template (`note://{id}`),
   with the same access rules and recorded in the audit trail (`src/resources/examples.ts`).
+- **Structured, rich results.** A tool can declare an `outputSchema`, and its results are checked against it before
+  they're sent. It can also link to resources the client can open. Resources can be text or binary (an image, a PDF),
+  and prompts can include images, audio (MCP 2025-03-26 and later) and attachments. Tools, prompts, resources and the
+  server can carry icons, and resources hints such as audience and priority.
+- **Four MCP versions.** 2024-11-05, 2025-03-26, 2025-06-18 and 2025-11-25. A client gets only what its version can
+  read: no resource links or audio for older ones.
 - **Daily clean-up.** A cron trigger (`17 4 * * *`) removes expired OAuth rows, old grants and audit records older than 13 months.
 
 ## Tech stack
