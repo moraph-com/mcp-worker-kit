@@ -109,6 +109,25 @@ describe('smoke check', () => {
     assert.deepEqual(await failures(slow), ['Home page: no answer within 15 seconds']);
   });
 
+  it('says which address it could not reach, and why', async () => {
+    const down = async () => {
+      throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } });
+    };
+    const [home] = await failures(down);
+    assert.equal(home, `Home page: couldn't reach ${ORIGIN} (ECONNREFUSED)`);
+  });
+
+  it('gives up on a list that never stops sending more pages', async () => {
+    const k = setup();
+    const endless = async (url: string, init?: RequestInit) => {
+      const body = typeof init?.body === 'string' ? (JSON.parse(init.body) as { id?: number; method?: string }) : {};
+      if (body.method === 'tools/list')
+        return Response.json({ jsonrpc: '2.0', id: body.id, result: { tools: [{ name: 't' }], nextCursor: 'a:t' } });
+      return via(k)(url, init);
+    };
+    assert.ok((await failures(endless)).includes('Public tools: tools/list still had more pages after 50'));
+  });
+
   it('runs as a command through a symlinked folder or a path with spaces', () => {
     const root = new URL('..', import.meta.url).pathname;
     const link = join(mkdtempSync(join(tmpdir(), 'smoke link ')), 'kit');
