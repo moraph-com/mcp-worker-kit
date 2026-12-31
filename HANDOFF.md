@@ -53,6 +53,15 @@ defects below were found by reading each route's error answers and log lines.
    refusal from a setup fault or an outage at the provider". Not proven against a real provider: the codes are
    RFC 6749 §4.1.2.1's, and which ones a given provider sends for which mistake varies.
 
+3. **A refused client secret sent the person round in circles (an error that said the wrong thing).** When the
+   provider's token endpoint refused this server itself (a wrong `OIDC_CLIENT_SECRET` or `OIDC_CLIENT_ID`), every
+   sign-in failed with "Go back to your assistant and try again", which can never work, and the log line said only
+   `/token: HTTP 401`. `getJson` (`src/keyset.ts`) now throws `ProviderHttpError` carrying the status and the OAuth
+   `error` code from the body (never `error_description`), the log line names the code, and a 401, `invalid_client`
+   or `unauthorized_client` tells the person that retrying won't help and the administrator must fix the setup. Other
+   failures (`invalid_grant`, an outage) still say try again. Test: `test/oidc.test.ts`, "says a refused client
+   secret needs the administrator". Not proven against a real provider.
+
 Not fixed, and already failing on the default branch before this work: `npm run lint` stops at
 `scripts/unused-exports.ts`, which flags `MIN_RSA_BITS` and `decodeJson` in `src/jwt.ts` (exported, used only in
 that file). ESLint itself passes. Drop the two `export` keywords to make `npm run check` pass again.

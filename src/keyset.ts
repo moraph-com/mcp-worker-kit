@@ -12,15 +12,42 @@ import { readBody } from './util.ts';
 const MAX_RESPONSE = 64 * 1024;
 
 /**
+ * A provider endpoint answered with an error status. `code` is the OAuth `error` (RFC 6749 §5.2) from its JSON body
+ * when it gave one in plain ASCII, so a caller can tell a refused client from a passing fault. The body's other fields
+ * (`error_description` can name the person) are never kept.
+ */
+export class ProviderHttpError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+  constructor(path: string, status: number, code: string | null) {
+    super(`${path}: HTTP ${status}${code ? ` (${code})` : ''}`);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/** The OAuth `error` code of an error response's body, or null. */
+const errorCode = (text: string): string | null => {
+  try {
+    const b: unknown = JSON.parse(text);
+    return isRecord(b) && typeof b.error === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(b.error) ? b.error : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
  * GET (or `init`) a JSON object with a time limit and a size limit, never following a redirect: a redirect is refused
  * as an error, so a hijacked or misconfigured endpoint can't send the request somewhere else.
+ *
+ * @throws {ProviderHttpError} For an answer that isn't 2xx.
  */
 export async function getJson(url: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
   const path = new URL(url).pathname;
   const res = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   const text = await readBody(res, MAX_RESPONSE);
   if (text === null) throw new Error(`${path}: response over ${MAX_RESPONSE} bytes`);
-  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  if (!res.ok) throw new ProviderHttpError(path, res.status, errorCode(text));
   const body: unknown = JSON.parse(text);
   if (!isRecord(body)) throw new Error(`${path}: not a JSON object`);
   return body;

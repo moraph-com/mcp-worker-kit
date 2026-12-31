@@ -40,7 +40,7 @@ import {
 import type { Env } from './env.ts';
 import { verifyRs256, type Jwk } from './jwt.ts';
 import { IdentityUnavailableError, type IdentityProvider } from './identity.ts';
-import { getJson, keySet } from './keyset.ts';
+import { getJson, keySet, ProviderHttpError } from './keyset.ts';
 import { CONNECTIONS_PATH, hasPendingRequest } from './oauth.ts';
 import {
   adminRoles,
@@ -400,6 +400,16 @@ export const oidcProvider: IdentityProvider = {
       tokens = await getJson(doc.token_endpoint, { method: 'POST', headers, body: form.toString() });
     } catch (e) {
       console.error(JSON.stringify({ msg: 'OIDC code exchange failed', err: String(e) }));
+      // The provider doesn't know this server as a client, or refused its secret (a wrong OIDC_CLIENT_ID or
+      // OIDC_CLIENT_SECRET): every sign-in fails the same way, so "try again" would only send the person round again.
+      if (
+        e instanceof ProviderHttpError &&
+        (e.status === 401 || e.code === 'invalid_client' || e.code === 'unauthorized_client')
+      )
+        return failPage(
+          'Your organisation’s sign-in didn’t accept this server’s credentials, so trying again won’t help. Tell this server’s administrator: the sign-in setup needs fixing.',
+          502,
+        );
       return failPage(
         'Your organisation’s sign-in didn’t accept this sign-in. Go back to your assistant and try again.',
         502,
