@@ -6,7 +6,8 @@
  */
 import assert from 'node:assert/strict';
 import { after, beforeEach, describe, it } from 'node:test';
-import { cacheSeconds, METADATA_TIMEOUT_MS, okClientIdUrl } from '../src/clientmeta.ts';
+import { cacheSeconds, okClientIdUrl } from '../src/clientmeta.ts';
+import { FETCH_TIMEOUT_MS } from '../src/config.ts';
 import { daily } from '../src/oauth.ts';
 import { ORIGIN, REDIRECT, authorizeFlow, devLogin, exchange, form, mcp, pkce, setup, type Kit } from './helpers.ts';
 
@@ -153,8 +154,8 @@ describe('client ID metadata documents', () => {
   it('give up on a slow document at the time limit', async () => {
     answer = (_url, init) => {
       assert.ok(init?.signal, 'the fetch has a time limit');
-      // What AbortSignal.timeout(METADATA_TIMEOUT_MS) does when the time runs out, without waiting for it.
-      throw new DOMException(`timed out after ${METADATA_TIMEOUT_MS} ms`, 'TimeoutError');
+      // What AbortSignal.timeout(FETCH_TIMEOUT_MS) does when the time runs out, without waiting for it.
+      throw new DOMException(`timed out after ${FETCH_TIMEOUT_MS} ms`, 'TimeoutError');
     };
     const html = await refused(await authorize(setup(), CLIENT));
     assert.match(html, /couldn’t be fetched/);

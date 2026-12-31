@@ -21,6 +21,7 @@
  * For a sign-in that isn't OpenID Connect (your app's own session cookie, say), implement `IdentityProvider` and return
  * it from {@link providerFor}. The README section "Plugging in your sign-in" shows how.
  */
+import { DEV_HOURS, FETCH_TIMEOUT_MS, KEYS_CACHE_SECONDS, KEYS_REFETCH_SECONDS, MAX_STALE_SECONDS } from './config.ts';
 import type { Env } from './env.ts';
 import { verifyRs256, type Jwk } from './jwt.ts';
 import { oidcConfigured, oidcProvider } from './oidc.ts';
@@ -132,18 +133,6 @@ export async function resolveUser(id: string, env: Env, idp: IdentityProvider): 
 let jwksCache: { domain: string; at: number; keys: Jwk[] } | null = null;
 /** The time of the last fetch attempt, successful or not. Used to throttle refetches. */
 let jwksTried = 0;
-/** How long fetched keys are trusted before they are fetched again. */
-const JWKS_SECONDS = 600;
-/**
- * The shortest time between fetches when a token names an unknown `kid` or the last fetch failed. Access rotates its
- * keys, so an unknown `kid` is worth one refetch. Without this throttle, though, a stream of tokens with random `kid`s,
- * or an Access outage, would turn every sign-in attempt into an outbound request.
- */
-const JWKS_REFETCH_SECONDS = 30;
-/** The oldest a cached key set (or OpenID Connect discovery document) may be and still be used while refetches fail. */
-export const MAX_STALE_SECONDS = 86_400;
-/** How long to wait for the JWKS before giving up. A hung fetch would otherwise hold the sign-in request open. */
-const JWKS_TIMEOUT_MS = 5000;
 
 /**
  * The JWK with this `kid` from the team's JWKS (`https://<team>/cdn-cgi/access/certs`), fetching or refetching as the
@@ -155,13 +144,13 @@ const JWKS_TIMEOUT_MS = 5000;
 async function accessKey(domain: string, kid: string): Promise<Jwk | null> {
   const now = Date.now();
   const cached = jwksCache && jwksCache.domain === domain ? jwksCache : null;
-  const stale = !cached || now - cached.at >= JWKS_SECONDS * 1000;
+  const stale = !cached || now - cached.at >= KEYS_CACHE_SECONDS * 1000;
   const unknownKid = !!cached && !cached.keys.some((k) => k.kid === kid);
-  if ((stale || unknownKid) && now - jwksTried >= JWKS_REFETCH_SECONDS * 1000) {
+  if ((stale || unknownKid) && now - jwksTried >= KEYS_REFETCH_SECONDS * 1000) {
     jwksTried = now;
     try {
       const res = await fetch(`https://${domain}/cdn-cgi/access/certs`, {
-        signal: AbortSignal.timeout(JWKS_TIMEOUT_MS),
+        signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`Access JWKS: HTTP ${res.status}`);
       const body = await res.json<{ keys?: Jwk[] }>();
@@ -286,7 +275,6 @@ export const accessProvider: IdentityProvider = {
 // ---------------------------------------------------------------- development sign-in
 /** `__Host-`: Secure, Path=/ and no Domain, so another subdomain can't plant or read it (RFC 6265bis §4.1.3.2). */
 const DEV_COOKIE = '__Host-kit_dev';
-const DEV_HOURS = 12;
 const MAX_FORM = 4 * 1024;
 const devOn = (env: Env, url: URL) => env.DEV_LOGIN === '1' && ['localhost', '127.0.0.1'].includes(url.hostname);
 const clearDevCookie = `${DEV_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
