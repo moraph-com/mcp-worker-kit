@@ -28,14 +28,26 @@
  * stops someone at once, roles follow `ADMIN_EMAILS` as it is now, and `GRANT_MAX_DAYS` bounds how long a removal at
  * the provider goes unnoticed, because the provider can't be asked about a person on every tool call.
  */
-import { REQUESTS_PER_NETWORK } from './config.ts';
+import {
+  KEYS_CACHE_SECONDS,
+  KEYS_REFETCH_SECONDS,
+  LOGIN_MINUTES,
+  MAX_STALE_SECONDS,
+  REQUESTS_PER_NETWORK,
+  SESSION_HOURS,
+  SKEW_SECONDS,
+} from './config.ts';
 import type { Env } from './env.ts';
-import { isRecord, SKEW_SECONDS, verifyRs256, type Jwk } from './jwt.ts';
-import { IdentityUnavailableError, MAX_STALE_SECONDS, type IdentityProvider } from './identity.ts';
+import { verifyRs256, type Jwk } from './jwt.ts';
+import { IdentityUnavailableError, type IdentityProvider } from './identity.ts';
+import { getJson, keySet } from './keyset.ts';
 import { CONNECTIONS_PATH, hasPendingRequest } from './oauth.ts';
 import {
+  adminRoles,
+  ASCII_EMAIL,
   b64url,
   clean,
+  emailList,
   esc,
   networkKey,
   one,
@@ -43,7 +55,6 @@ import {
   parseCookies,
   q,
   randomId,
-  readBody,
   safeNext,
   sha256,
   sqlTime,
@@ -53,17 +64,6 @@ const STATE_COOKIE = '__Host-kit_oidc_state';
 const SESSION_COOKIE = '__Host-kit_oidc';
 /** Set by sign-out, so the next sign-in asks the provider to sign someone in afresh. */
 const SWITCH_COOKIE = '__Host-kit_oidc_switch';
-/** How long the person has to finish signing in at the provider. */
-const LOGIN_MINUTES = 10;
-/** How long a sign-in lasts for the consent screen. Connections themselves last GRANT_MAX_DAYS. */
-const SESSION_HOURS = 8;
-const FETCH_TIMEOUT_MS = 5000;
-/** Discovery and key sets are trusted this long, then fetched again. */
-const CACHE_SECONDS = 600;
-/** The shortest time between fetches when a token names an unknown key or the last fetch failed. */
-const REFETCH_SECONDS = 30;
-/** Discovery documents, key sets and token responses are a few KB. */
-const MAX_RESPONSE = 64 * 1024;
 
 interface Discovery {
   issuer: string;
@@ -74,15 +74,13 @@ interface Discovery {
 
 let discovery: { issuer: string; at: number; doc: Discovery } | null = null;
 let discoveryTried = 0;
-let keys: { uri: string; at: number; keys: Jwk[] } | null = null;
-let keysTried = 0;
+const oidcKeys = keySet('OIDC keys');
 
 /** For tests: forget cached discovery and keys. */
 export const resetOidcCache = (): void => {
   discovery = null;
   discoveryTried = 0;
-  keys = null;
-  keysTried = 0;
+  oidcKeys.reset();
 };
 
 const trimSlashes = (s: string): string => {
@@ -102,17 +100,6 @@ const httpsUrl = (v: unknown): v is string => {
   }
 };
 
-/** GET a JSON object with a time limit and a size limit. */
-async function getJson(url: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
-  const res = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  const text = await readBody(res, MAX_RESPONSE);
-  if (text === null) throw new Error(`${new URL(url).pathname}: response over ${MAX_RESPONSE} bytes`);
-  if (!res.ok) throw new Error(`${new URL(url).pathname}: HTTP ${res.status}`);
-  const body: unknown = JSON.parse(text);
-  if (!isRecord(body)) throw new Error(`${new URL(url).pathname}: not a JSON object`);
-  return body;
-}
-
 /**
  * The provider's discovery document, cached. Its `issuer` must equal the configured issuer exactly, and every endpoint
  * must be https.
@@ -121,11 +108,11 @@ async function getJson(url: string, init: RequestInit = {}): Promise<Record<stri
  */
 async function discover(env: Env): Promise<Discovery> {
   const issuer = issuerOf(env);
-  if (discovery?.issuer === issuer && Date.now() - discovery.at < CACHE_SECONDS * 1000) return discovery.doc;
-  // During a provider outage, ask again at most every REFETCH_SECONDS, so anonymous requests can't each cause a fetch.
+  if (discovery?.issuer === issuer && Date.now() - discovery.at < KEYS_CACHE_SECONDS * 1000) return discovery.doc;
+  // During a provider outage, ask again at most every KEYS_REFETCH_SECONDS, so anonymous requests can't each cause a fetch.
   // A cached document may stand in through an outage, but not past MAX_STALE_SECONDS.
   const usable = discovery?.issuer === issuer && Date.now() - discovery.at <= MAX_STALE_SECONDS * 1000;
-  if (Date.now() - discoveryTried < REFETCH_SECONDS * 1000) {
+  if (Date.now() - discoveryTried < KEYS_REFETCH_SECONDS * 1000) {
     if (usable) return discovery!.doc;
     throw new IdentityUnavailableError('OIDC discovery: failed a moment ago');
   }
@@ -146,27 +133,10 @@ async function discover(env: Env): Promise<Discovery> {
   }
 }
 
-/** The JWK with this `kid`, fetching or refetching the key set as the cache and throttle allow. */
+/** The JWK with this `kid`, from the shared key-set cache (the same limits and throttle as Cloudflare Access). */
 async function signingKey(jwksUri: string, kid: string | undefined): Promise<Jwk | null> {
-  const now = Date.now();
-  const cached = keys?.uri === jwksUri ? keys : null;
-  const stale = !cached || now - cached.at >= CACHE_SECONDS * 1000;
-  const unknownKid = !!cached && !cached.keys.some((k) => k.kid === kid);
-  if ((stale || unknownKid) && now - keysTried >= REFETCH_SECONDS * 1000) {
-    keysTried = now;
-    try {
-      const body = await getJson(jwksUri);
-      keys = { uri: jwksUri, at: Date.now(), keys: Array.isArray(body.keys) ? (body.keys as Jwk[]) : [] };
-    } catch (e) {
-      console.error(JSON.stringify({ msg: 'OIDC key set fetch failed', err: String(e) }));
-      if (!cached) throw new IdentityUnavailableError(`OIDC keys: ${String(e)}`);
-    }
-  }
-  if (keys?.uri !== jwksUri) throw new IdentityUnavailableError('OIDC keys: none fetched yet');
-  // As for Access: stale keys carry sign-in through an outage, but a revoked key mustn't work for as long as it lasts.
-  if (Date.now() - keys.at > MAX_STALE_SECONDS * 1000)
-    throw new IdentityUnavailableError('OIDC keys: cached keys too old and a refetch failed');
-  const rsa = keys.keys.filter((k) => k.kty === 'RSA' && (k.use === undefined || k.use === 'sig'));
+  const keys = await oidcKeys.keys(jwksUri, kid);
+  const rsa = keys.filter((k) => k.kty === 'RSA' && (k.use === undefined || k.use === 'sig'));
   // A key set with a single signing key may leave out kid; otherwise kid must match.
   return (kid ? rsa.find((k) => k.kid === kid) : rsa.length === 1 ? rsa[0] : undefined) ?? null;
 }
@@ -204,26 +174,6 @@ async function verifyIdToken(
   return c;
 }
 
-/** Roles from `ADMIN_EMAILS`, as under Access. Only a verified email counts. */
-const rolesFor = (email: string | null, env: Env): string[] => {
-  const admins = String(env.ADMIN_EMAILS || '')
-    .toLowerCase()
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return email && admins.includes(email) ? ['admin'] : [];
-};
-
-const list = (v: string | undefined) =>
-  String(v || '')
-    .toLowerCase()
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-/** Plain ASCII only: lower-casing a look-alike such as the Kelvin sign (U+212A) would otherwise turn it into `k`. */
-const ASCII_EMAIL = /^[\x21-\x7e]+@[\x21-\x7e]+$/;
-
 /**
  * Whether this person may use the server: a verified email in `OIDC_ALLOWED_EMAILS` or at a domain in
  * `OIDC_ALLOWED_DOMAINS`, or anyone the provider vouches for when `OIDC_ALLOW_ANY_USER=1`. With none configured,
@@ -234,7 +184,7 @@ export function allowed(email: string | null, env: Env): boolean {
   if (env.OIDC_ALLOW_ANY_USER === '1') return true;
   if (!email || !ASCII_EMAIL.test(email)) return false;
   const domain = email.slice(email.lastIndexOf('@') + 1);
-  return list(env.OIDC_ALLOWED_EMAILS).includes(email) || list(env.OIDC_ALLOWED_DOMAINS).includes(domain);
+  return emailList(env.OIDC_ALLOWED_EMAILS).includes(email) || emailList(env.OIDC_ALLOWED_DOMAINS).includes(domain);
 }
 
 /**
@@ -245,7 +195,7 @@ export function allowed(email: string | null, env: Env): boolean {
  */
 export function admits(email: string | null, claims: Record<string, unknown>, issuer: string, env: Env): boolean {
   if (!allowed(email, env)) return false;
-  if (env.OIDC_ALLOW_ANY_USER === '1' || list(env.OIDC_ALLOWED_EMAILS).includes(email ?? '')) return true;
+  if (env.OIDC_ALLOW_ANY_USER === '1' || emailList(env.OIDC_ALLOWED_EMAILS).includes(email ?? '')) return true;
   const google = new URL(issuer).hostname === 'accounts.google.com';
   return !google || claims.hd === email!.slice(email!.lastIndexOf('@') + 1);
 }
@@ -253,8 +203,8 @@ export function admits(email: string | null, claims: Record<string, unknown>, is
 export { modulusBits } from './jwt.ts';
 const allowListSet = (env: Env) =>
   env.OIDC_ALLOW_ANY_USER === '1' ||
-  list(env.OIDC_ALLOWED_EMAILS).length > 0 ||
-  list(env.OIDC_ALLOWED_DOMAINS).length > 0;
+  emailList(env.OIDC_ALLOWED_EMAILS).length > 0 ||
+  emailList(env.OIDC_ALLOWED_DOMAINS).length > 0;
 
 /** A provider-scoped user id: `sub` is unique only within one issuer (OpenID Connect Core §2), so the issuer is in it. */
 const userId = async (issuer: string, sub: string) => `oidc:${(await sha256(issuer)).slice(0, 8)}:${sub}`;
@@ -283,7 +233,7 @@ export const oidcProvider: IdentityProvider = {
     );
     // Only this provider's users, and only while the allowlist still admits them.
     if (!row || !row.id.startsWith('oidc:') || !allowed(row.email, env)) return null;
-    return { id: row.id, name: row.name, email: row.email, roles: rolesFor(row.email, env) };
+    return { id: row.id, name: row.name, email: row.email, roles: adminRoles(row.email, env) };
   },
   loginUrl: (next) => `/oidc/login?next=${encodeURIComponent(next)}`,
   logoutUrl: (next) => `/oidc/logout?next=${encodeURIComponent(next)}`,
@@ -297,7 +247,7 @@ export const oidcProvider: IdentityProvider = {
       id,
     );
     if (!u || !allowed(u.email, env)) return null;
-    return { id: u.id, name: u.name, email: u.email, roles: rolesFor(u.email, env) };
+    return { id: u.id, name: u.name, email: u.email, roles: adminRoles(u.email, env) };
   },
   async routes(request, env, url) {
     if (!['/oidc/login', '/oidc/callback', '/oidc/logout'].includes(url.pathname)) return null;
