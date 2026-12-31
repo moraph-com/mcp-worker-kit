@@ -2,6 +2,21 @@
 
 Notes for whoever picks this up next: defects found and fixed, and what each fix does not prove.
 
+## Accessibility pass on the shared HTML pages (December 2026)
+
+The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development
+sign-in, error) was rendered from the test harness and checked in Chromium at 320px and 1200px, light and dark: axe-core
+(WCAG 2.0–2.2 A/AA and best practice) found nothing, every control has a label, and every text colour is at least
+4.5:1. The defects below were found by tabbing through each page and reading its title.
+
+1. **Keyboard focus could not be seen in dark mode (focus, contrast).** The pages left the focus ring to the browser.
+   Chromium's is near-black (#101010), about 1:1 against the dark page (#151515), so in dark mode a keyboard user
+   could not tell which button or link had focus (WCAG 2.4.7, 1.4.11). The stylesheet now sets `:focus-visible` to a
+   2px ring in the text colour of each scheme, offset by 2px so it never sits on a button's own fill: 17:1 in light
+   mode, 16:1 in dark. Test: `test/index.test.ts`, "the keyboard focus ring stands out from the page in light and in
+   dark mode", which reads the served stylesheet and computes both ratios. Checked by tabbing in Chromium, light and
+   dark; other browsers' rings were not looked at, but this rule replaces them.
+
 ## Fault hunt (December 2026)
 
 Every route was fuzzed first with empty, wrong-typed, oversized and malformed input (JSON-RPC methods and params,

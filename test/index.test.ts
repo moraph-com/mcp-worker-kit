@@ -73,6 +73,32 @@ describe('basic routes', () => {
     }
   });
 
+  it('the keyboard focus ring stands out from the page in light and in dark mode', async () => {
+    // WCAG 2.4.7 and 1.4.11: the browser's default ring (#101010 in Chromium) was about 1:1 against the dark page
+    // (#151515), so in dark mode focus could not be seen. Every page shares this stylesheet.
+    const css = /<style>([^<]*)<\/style>/.exec(await (await setup().call('/')).text())![1];
+    const [light, dark] = css.split('@media (prefers-color-scheme:dark)');
+    const lum = (short: string) => {
+      const hex = short.length === 4 ? short.replace(/[0-9a-f]/g, (d) => d + d) : short;
+      const [r, g, b] = [1, 3, 5].map((i) => {
+        const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a: string, b: string) => {
+      const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m);
+      return (x + 0.05) / (y + 0.05);
+    };
+    const bg = (s: string) => /body\{[^}]*background:(#[0-9a-f]{6}|#[0-9a-f]{3})\b/.exec(s)![1];
+    const ringLight = /:focus-visible\{outline:2px solid (#[0-9a-f]{6}|#[0-9a-f]{3});outline-offset:2px\}/.exec(
+      light,
+    )![1];
+    const ringDark = /:focus-visible\{outline-color:(#[0-9a-f]{6}|#[0-9a-f]{3})\}/.exec(dark)![1];
+    assert.ok(ratio(ringLight, bg(light)) >= 3, `light ${ratio(ringLight, bg(light))}`);
+    assert.ok(ratio(ringDark, bg(dark)) >= 3, `dark ${ratio(ringDark, bg(dark))}`);
+  });
+
   it('robots.txt is plain text and disallows all but /', async () => {
     const res = await setup().call('/robots.txt');
     assert.equal(res.status, 200);
