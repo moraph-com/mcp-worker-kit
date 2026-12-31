@@ -22,7 +22,7 @@ let fetches = 0;
 /** Simulates an Access outage: the JWKS endpoint answers 503. */
 let down = false;
 let lastSignal: AbortSignal | null | undefined;
-let lastRedirect: RequestRedirect | undefined;
+let lastRedirect: RequestInit['redirect'];
 /** When set, the JWKS endpoint answers with this instead of the key set. */
 let respond: (() => Response) | null = null;
 
