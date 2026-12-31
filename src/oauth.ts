@@ -1159,8 +1159,11 @@ export async function revokeGrant(env: Env, grantId: string, by: string): Promis
 export async function revoke(request: Request, env: Env): Promise<Response> {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   const f = await readForm(request);
-  const { client, basic } = f ? await clientAuth(request, env, f) : { client: null, basic: false };
-  if (!f || !client)
+  // A body that can't be read is the request's fault, as at the token endpoint: it used to be answered "Unknown
+  // client.", which sent the client's developer after credentials that were fine.
+  if (!f) return oauthError('invalid_request', 'Send application/x-www-form-urlencoded parameters, under 16 KB.');
+  const { client, basic } = await clientAuth(request, env, f);
+  if (!client)
     return oauthError(
       'invalid_client',
       'Unknown client.',

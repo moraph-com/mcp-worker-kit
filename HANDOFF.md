@@ -22,3 +22,12 @@ The defects below were found otherwise.
    digit gets a 400 saying it needs one. Ids of names in a-z and 0-9 are unchanged. Test: `test/identity.test.ts`,
    "keeps people whose names use other scripts apart". This is the localhost-only sign-in; the Access and OpenID
    Connect ids come from the provider's subject and were never affected.
+
+3. **Revocation blamed the client for a bad body (an error that said the wrong thing).** `/oauth/revoke` answered
+   broken JSON, a JSON array or a body over 16 KB with 401 `invalid_client` "Unknown client.", so a client's developer
+   went looking for a credentials problem. It now answers 400 `invalid_request`, with the same message as
+   `/oauth/token`, and revokes nothing. Test: `test/oauth.test.ts`, "says a body it can’t read is a bad request".
+
+Not fixed, and already failing on the default branch before this work: `npm run lint` stops at
+`scripts/unused-exports.ts`, which flags `MIN_RSA_BITS` and `decodeJson` in `src/jwt.ts` (exported, used only in
+that file). ESLint itself passes. Drop the two `export` keywords to make `npm run check` pass again.

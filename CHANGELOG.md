@@ -27,6 +27,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `/oauth/revoke` answers a body it can't read (broken JSON, a JSON array, over 16 KB) with 400 `invalid_request`, as
+  `/oauth/token` does. It answered 401 `invalid_client` "Unknown client.", for a client whose id was fine.
 - The development sign-in keeps people apart whatever script their names use. It built the account id from a-z and 0-9
   only, so every name without them ("Иван", "Анна", "李雷") was one account, `dev:-`, and the second person to sign in
   got the first one's notes and connections without being told. A name with no letter or digit is now refused with a
