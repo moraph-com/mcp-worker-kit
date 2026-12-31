@@ -76,7 +76,13 @@ export function keySet(label: string): KeySet {
         tried = now;
         try {
           const body = await getJson(uri);
-          cache = { uri, at: Date.now(), keys: Array.isArray(body.keys) ? (body.keys as Jwk[]) : [] };
+          // Only entries that are objects: one null or number in the list used to throw a TypeError on every later
+          // lookup (k.kid of null), so every sign-in failed with a generic 500 although the good keys were there.
+          cache = {
+            uri,
+            at: Date.now(),
+            keys: Array.isArray(body.keys) ? (body.keys.filter(isRecord) as unknown as Jwk[]) : [],
+          };
         } catch (e) {
           // Keep using stale keys through a short outage rather than locking everyone out. Keys are only replaced by a
           // successful fetch, so a failure can't remove a key that has been revoked.
