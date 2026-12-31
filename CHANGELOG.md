@@ -27,6 +27,13 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `/oidc/callback` logs which check refused an ID token (`check` on the `OIDC ID token refused` line), never the token
+  or its claims. When a setting is to blame (the token's `iss`, `aud` or `azp` doesn't match `OIDC_ISSUER` or
+  `OIDC_CLIENT_ID`), the person gets a 502 saying the administrator must fix the setup, not a 401 asking them to try
+  again.
+- An `OIDC_ISSUER` that isn't an https URL (no scheme, `http://`, a query or fragment) gets a 500 page naming the
+  setting and the log line `OIDC_ISSUER is not an https URL`, and nothing is fetched. It used to look like an outage
+  (503, "try again in a minute"), and an `http://` issuer's discovery document was fetched in the clear.
 - `/oauth/revoke` answers a body it can't read (broken JSON, a JSON array, over 16 KB) with 400 `invalid_request`, as
   `/oauth/token` does. It answered 401 `invalid_client` "Unknown client.", for a client whose id was fine.
 - The development sign-in keeps people apart whatever script their names use. It built the account id from a-z and 0-9
