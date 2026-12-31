@@ -19,6 +19,14 @@ found by reading each provider's `lookupUser` and each log line.
    of them when sign-in is removed". Not proven against a real Access team; a custom provider written from the README
    must still check its own prefix in `lookupUser`, as the README now says.
 
+2. **A token response that wasn't valid JSON put part of it in the logs (tokens or personal data in logs).**
+   `getJson` (`src/keyset.ts`) let `JSON.parse`'s error through, and V8's message quotes the text around the fault,
+   such as `"access_tok"...` or `..." "email": grace@exampl"...`. The OpenID Connect code exchange logs that error, so
+   a provider answering with a form-encoded or broken body left part of a token or the person's email address in the
+   Worker's logs. The error now says only `/token: not valid JSON`; discovery and key sets go through the same
+   function. Test: `test/oidc.test.ts`, "logs no part of a token response that is not valid JSON". Not proven:
+   whether a real provider sends such a body; Cloudflare's own request logs were not looked at.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development

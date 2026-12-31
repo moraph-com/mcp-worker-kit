@@ -40,6 +40,7 @@ let tokenRequest: { auth: string | null; form: URLSearchParams } | null = null;
 let sent: { nonce: string; challenge: string } = { nonce: '', challenge: '' };
 /** Make the token endpoint answer with this status and JSON body instead of tokens. */
 let tokenFails: { status: number; body: unknown } | null = null;
+let tokenRaw: string | null = null;
 
 async function sign(claims: Record<string, unknown>) {
   const enc = (o: unknown) => b64url(new TextEncoder().encode(JSON.stringify(o)));
@@ -66,6 +67,7 @@ beforeEach(() => {
   badSignature = false;
   tokenRequest = null;
   tokenFails = null;
+  tokenRaw = null;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === `${ISSUER}/.well-known/openid-configuration`)
@@ -80,6 +82,7 @@ beforeEach(() => {
       const form = new URLSearchParams(String(init?.body));
       tokenRequest = { auth: new Headers(init?.headers).get('authorization'), form };
       if (tokenFails) return Response.json(tokenFails.body, { status: tokenFails.status });
+      if (tokenRaw !== null) return new Response(tokenRaw, { headers: { 'content-type': 'application/json' } });
       // The provider checks PKCE, as a real one does.
       const digest = b64url(
         await crypto.subtle.digest('SHA-256', new TextEncoder().encode(form.get('code_verifier') ?? '')),
@@ -317,6 +320,37 @@ describe('OpenID Connect sign-in', () => {
         ],
       );
       assert.ok(!logged.join('\n').includes('grace@'), 'error_description is never logged');
+    } finally {
+      console.error = quiet;
+    }
+  });
+
+  // JSON.parse's message quotes the text around the fault, and the exchange failure is logged: a token response that
+  // isn't valid JSON used to put part of a token or the person's email address in the Worker's logs.
+  it('logs no part of a token response that is not valid JSON', async () => {
+    const quiet = console.error;
+    const logged: string[] = [];
+    console.error = (m: string) => void logged.push(String(m));
+    try {
+      for (const raw of [
+        '{"id_token":"x", "email": grace@example.com}',
+        'access_token=tok_SECRETVALUE&token_type=bearer',
+      ]) {
+        const k = setup(VARS);
+        const { at, stateCookie } = await startSignIn(k);
+        tokenRaw = raw;
+        const res = await callback(k, at.searchParams.get('state')!, stateCookie);
+        assert.equal(res.status, 502);
+        assert.equal(cookieOf(res, '__Host-kit_oidc'), undefined);
+      }
+      assert.deepEqual(
+        logged.map((l) => JSON.parse(l) as { msg: string; err: string }),
+        [
+          { msg: 'OIDC code exchange failed', err: 'Error: /token: not valid JSON' },
+          { msg: 'OIDC code exchange failed', err: 'Error: /token: not valid JSON' },
+        ],
+      );
+      assert.doesNotMatch(logged.join('\n'), /grace|access_tok|SECRET/);
     } finally {
       console.error = quiet;
     }

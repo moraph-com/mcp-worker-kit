@@ -48,7 +48,14 @@ export async function getJson(url: string, init: RequestInit = {}): Promise<Reco
   const text = await readBody(res, MAX_RESPONSE);
   if (text === null) throw new Error(`${path}: response over ${MAX_RESPONSE} bytes`);
   if (!res.ok) throw new ProviderHttpError(path, res.status, errorCode(text));
-  const body: unknown = JSON.parse(text);
+  // JSON.parse's own message quotes the text around the fault ("id_token": eyJhbGciOi...), and callers log what this
+  // throws: from a token endpoint that is part of a token or the person's email address. Say only where it failed.
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    throw new Error(`${path}: not valid JSON`);
+  }
   if (!isRecord(body)) throw new Error(`${path}: not a JSON object`);
   return body;
 }
