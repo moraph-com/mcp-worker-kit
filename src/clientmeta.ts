@@ -19,19 +19,18 @@
  *   secret, because anyone can read it. `private_key_jwt` isn't supported, so such a client is refused with a message
  *   that says so.
  */
+import {
+  FETCH_TIMEOUT_MS,
+  METADATA_DEFAULT_CACHE_SECONDS,
+  METADATA_MAX_CACHE_SECONDS,
+  METADATA_MIN_CACHE_SECONDS,
+} from './config.ts';
 import { clean, readBody } from './util.ts';
 
 /** The draft recommends that servers accept documents of at least 5 KB, and that is what real clients send. */
 export const MAX_METADATA_BYTES = 5 * 1024;
-/** How long to wait for the document. Like the Access JWKS fetch, a hung fetch would hold the request open. */
-export const METADATA_TIMEOUT_MS = 5000;
 /** The longest a `client_id` URL may be. Registered redirect URIs have the same limit. */
 const MAX_URL = 500;
-/** Cache bounds for a fetched document. At least a minute, so a burst of requests fetches it once; at most a day. */
-export const MIN_CACHE_SECONDS = 60;
-export const MAX_CACHE_SECONDS = 86400;
-/** Used when the response says nothing about caching. */
-export const DEFAULT_CACHE_SECONDS = 3600;
 
 /** A checked client metadata document: what the server stores about the client. */
 export interface ClientMetadata {
@@ -81,10 +80,10 @@ export function okClientIdUrl(id: string, ownHost: string): boolean {
 /** Seconds a response may be cached for, from its `Cache-Control`, kept within the bounds above. */
 export function cacheSeconds(cacheControl: string | null): number {
   const cc = (cacheControl || '').toLowerCase();
-  if (/(^|,)\s*(no-store|no-cache)\b/.test(cc)) return MIN_CACHE_SECONDS;
+  if (/(^|,)\s*(no-store|no-cache)\b/.test(cc)) return METADATA_MIN_CACHE_SECONDS;
   const m = /(^|,)\s*max-age\s*=\s*"?(\d+)/.exec(cc);
-  const s = m ? Number(m[2]) : DEFAULT_CACHE_SECONDS;
-  return Math.min(MAX_CACHE_SECONDS, Math.max(MIN_CACHE_SECONDS, s));
+  const s = m ? Number(m[2]) : METADATA_DEFAULT_CACHE_SECONDS;
+  return Math.min(METADATA_MAX_CACHE_SECONDS, Math.max(METADATA_MIN_CACHE_SECONDS, s));
 }
 
 /**
@@ -108,7 +107,7 @@ export async function fetchClientMetadata(
     res = await fetch(id, {
       redirect: 'manual',
       headers: { accept: 'application/json' },
-      signal: AbortSignal.timeout(METADATA_TIMEOUT_MS),
+      signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
     });
   } catch {
     throw new MetadataError('The assistant’s description couldn’t be fetched from its client_id address.');
