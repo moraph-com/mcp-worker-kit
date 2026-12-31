@@ -2,6 +2,23 @@
 
 Notes for whoever picks this up next: defects found and fixed, and what each fix does not prove.
 
+## Security pass (December 2026)
+
+Looked at: authorization between people (every query in the example tools, resources, prompts and completions, the
+connections page and `revoke_connection`, codes and tokens against their client and grant), unvalidated input,
+tokens or personal data in log lines and the audit trail, and what is left behind on sign-out.
+
+1. **A connection outlived a change of sign-in provider (authorization between people).** Only OpenID Connect's
+   `lookupUser` refused ids it hadn't issued. Under Cloudflare Access, the development sign-in, or no sign-in at all,
+   every `/mcp` call and refresh was answered from the `users` table for any id, so a connection approved under one
+   provider kept working for up to `GRANT_MAX_DAYS` after the operator switched to another or turned sign-in off
+   (the README promises "only /public works" then). An OpenID Connect connection carried on under Access without the
+   allowlist that admitted it, with `ADMIN_EMAILS` still applied to its email. Now each shipped provider vouches only
+   for its own ids (`access:`, `oidc:`, `dev:`), and with no provider nobody is vouched for, so those connections end
+   on their next request. Test: `test/identity.test.ts`, "ends connections made under another sign-in when the
+   provider changes or is turned off". A custom `IdentityProvider` without `lookupUser` still falls back to the
+   `users` table for any id; the README's example provider has its own `lookupUser`.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development

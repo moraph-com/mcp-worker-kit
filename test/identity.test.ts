@@ -9,7 +9,7 @@ import type { Env } from '../src/env.ts';
 import { accessProvider, IdentityUnavailableError, resetAccessKeys, verifyAccessJwt } from '../src/identity.ts';
 import { b64url } from '../src/util.ts';
 import { createD1 } from './d1.ts';
-import { REDIRECT, pkce, registerClient, setup } from './helpers.ts';
+import { REDIRECT, connect, form, mcp, pkce, registerClient, setup } from './helpers.ts';
 
 const TEAM = 'example.cloudflareaccess.com';
 const AUD = 'aud-tag-123';
@@ -422,5 +422,37 @@ describe('no sign-in configured', () => {
     });
     assert.equal(res.status, 401);
     assert.match(await res.text(), /Sign-in isn’t set up/);
+  });
+});
+
+describe('a provider vouches only for its own people', () => {
+  it('ends connections made under another sign-in when the provider changes or is turned off', async () => {
+    for (const next of [{}, { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, ADMIN_EMAILS: 'boss@example.com' }]) {
+      const k = setup();
+      const t = await connect(k, { name: 'Alice' });
+      assert.equal((await mcp(k, '/mcp', 'tools/list', {}, t.access_token)).status, 200);
+      // The operator turns the development sign-in off, or puts Cloudflare Access in its place.
+      delete k.env.DEV_LOGIN;
+      Object.assign(k.env, next);
+      const call = await mcp(k, '/mcp', 'tools/list', {}, t.access_token);
+      assert.equal(call.status, 401, `with ${JSON.stringify(next)}`);
+      const refresh = await k.call(
+        '/oauth/token',
+        form({ grant_type: 'refresh_token', client_id: t.clientId, refresh_token: t.refresh_token }),
+      );
+      assert.equal(refresh.status, 400);
+      assert.equal(((await refresh.json()) as { error: string }).error, 'invalid_grant');
+    }
+  });
+
+  it('keeps the development sign-in’s own connections working', async () => {
+    const k = setup();
+    const t = await connect(k, { name: 'Alice' });
+    assert.equal((await mcp(k, '/mcp', 'tools/list', {}, t.access_token)).status, 200);
+    const refresh = await k.call(
+      '/oauth/token',
+      form({ grant_type: 'refresh_token', client_id: t.clientId, refresh_token: t.refresh_token }),
+    );
+    assert.equal(refresh.status, 200);
   });
 });

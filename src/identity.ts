@@ -102,6 +102,9 @@ const noProvider: IdentityProvider = {
   name: 'none',
   currentUser: async () => null,
   loginUrl: () => null,
+  // Nobody is vouched for, so connections made while sign-in was on end when it is turned off, as the README says
+  // ("only /public works"). Without this the users table kept answering for them until GRANT_MAX_DAYS.
+  lookupUser: async () => null,
 };
 
 /** Parses a `users.roles` value (a JSON array of strings). Anything else counts as no roles. */
@@ -236,7 +239,11 @@ export const accessProvider: IdentityProvider = {
   // On every tool call and refresh: the person must not be disabled in the users table, and their roles follow
   // ADMIN_EMAILS as it is now, not as it was when they connected. Access itself can't be asked here: it only vouches
   // for a browser that is passing through it, so GRANT_MAX_DAYS bounds how long a removal from Access goes unnoticed.
+  // Only people Access signed in: a connection made under OpenID Connect or the development sign-in ends when Access
+  // takes over, as OpenID Connect's own lookupUser already does, instead of carrying on without that provider's checks
+  // (its allowlist, its admin rule) until GRANT_MAX_DAYS.
   async lookupUser(id, env) {
+    if (!id.startsWith('access:')) return null;
     const u = await one<{ id: string; name: string; email: string | null }>(
       env,
       'SELECT id, name, email FROM users WHERE id = ? AND disabled_at IS NULL',
@@ -277,6 +284,17 @@ const devProvider: IdentityProvider = {
     return row ? { id: row.id, name: row.name, email: row.email, roles: parseRoles(row.roles) } : null;
   },
   loginUrl: (next) => `/dev/login?next=${encodeURIComponent(next)}`,
+  // Only people the development sign-in made: it must never answer for an Access or OpenID Connect account whose rows
+  // share the database. Roles are the ones the sign-in form set, as in currentUser.
+  async lookupUser(id, env) {
+    if (!id.startsWith('dev:')) return null;
+    const u = await one<{ id: string; name: string; email: string | null; roles: string }>(
+      env,
+      'SELECT id, name, email, roles FROM users WHERE id = ? AND disabled_at IS NULL',
+      id,
+    );
+    return u ? { id: u.id, name: u.name, email: u.email, roles: parseRoles(u.roles) } : null;
+  },
   async routes(request, env, url) {
     if (url.pathname !== '/dev/login' && url.pathname !== '/dev/logout') return null;
     // A 404 rather than a 403 off localhost: a production host shouldn't even reveal that the route exists.
