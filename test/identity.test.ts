@@ -9,7 +9,7 @@ import type { Env } from '../src/env.ts';
 import { accessProvider, IdentityUnavailableError, resetAccessKeys, verifyAccessJwt } from '../src/identity.ts';
 import { b64url } from '../src/util.ts';
 import { createD1 } from './d1.ts';
-import { REDIRECT, pkce, registerClient, setup } from './helpers.ts';
+import { REDIRECT, connect, mcp, pkce, registerClient, setup, toolNames } from './helpers.ts';
 
 const TEAM = 'example.cloudflareaccess.com';
 const AUD = 'aud-tag-123';
@@ -422,5 +422,44 @@ describe('no sign-in configured', () => {
     });
     assert.equal(res.status, 401);
     assert.match(await res.text(), /Sign-in isn’t set up/);
+  });
+});
+
+describe('switching sign-in providers', () => {
+  // Each provider honours only connections made by people it signed in. Access used to accept any users row, and with
+  // no sign-in configured the users table decided with the roles saved at consent, so a self-declared development
+  // admin, or someone an earlier provider no longer admitted, kept working (and an admin stayed one).
+  it('ends connections made under another provider, and all of them when sign-in is removed', async () => {
+    const k = setup({ DEV_LOGIN: '1', ADMIN_EMAILS: 'boss@example.com' });
+    const dev = await connect(k, { name: 'Mallory', admin: true });
+    assert.ok((await toolNames(k, '/mcp', dev.access_token)).includes('audit_log'));
+    const refresh = (t: { clientId: string; refresh_token: string }) =>
+      k.call('/oauth/token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          client_id: t.clientId,
+          refresh_token: t.refresh_token,
+        }).toString(),
+      });
+
+    // Access takes over: the development connection no longer works, for tool calls or for refreshes.
+    Object.assign(k.env, { ACCESS_TEAM_DOMAIN: 'team.example.com', ACCESS_AUD: 'aud-1' });
+    assert.equal((await mcp(k, '/mcp', 'tools/list', {}, dev.access_token)).status, 401);
+    assert.equal((await refresh(dev)).status, 400);
+
+    // An OpenID Connect person's connection ends under Access too, even with an email on ADMIN_EMAILS.
+    k.db.sqlite.exec(
+      "INSERT INTO users (id, name, email) VALUES ('oidc:0123abcd:sub-1', 'Boss', 'boss@example.com'), ('access:sub-2', 'Boss', 'boss@example.com')",
+    );
+    assert.equal(await accessProvider.lookupUser!('oidc:0123abcd:sub-1', k.env), null);
+    assert.deepEqual((await accessProvider.lookupUser!('access:sub-2', k.env))?.roles, ['admin']);
+
+    // No sign-in at all: a fresh development connection made beforehand stops working, admin role and all.
+    const k2 = setup({ DEV_LOGIN: '1' });
+    const other = await connect(k2, { name: 'Trent', admin: true });
+    delete (k2.env as Partial<Env>).DEV_LOGIN;
+    assert.equal((await mcp(k2, '/mcp', 'tools/list', {}, other.access_token)).status, 401);
   });
 });

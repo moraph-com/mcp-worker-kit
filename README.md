@@ -400,8 +400,10 @@ export const myProvider: IdentityProvider = {
   },
   loginUrl: (next) => `https://app.example.com/login?return_to=${encodeURIComponent(`https://mcp.example.com${next}`)}`,
   // Optional: re-check on every tool call and refresh (still employed? still allowed?). Return null to end their connections.
+  // Refuse ids another provider made, so connections from before a switch of provider end.
   async lookupUser(id, env) {
-    return myUserById(id.replace(/^app:/, ''), env);
+    if (!id.startsWith('app:')) return null;
+    return myUserById(id.slice(4), env);
   },
 };
 ```

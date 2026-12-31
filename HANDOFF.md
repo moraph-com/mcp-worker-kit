@@ -2,6 +2,23 @@
 
 Notes for whoever picks this up next: defects found and fixed, and what each fix does not prove.
 
+## Security pass: authorization, input, logs, sign-out (December 2026)
+
+Looked at: whether one person or company can reach another's connections, notes, prompts, resources or completions;
+how request input is checked; what the Worker logs; and what is left when someone signs out. The defects below were
+found by reading each provider's `lookupUser` and each log line.
+
+1. **A connection outlived a change of sign-in provider (authorization between people).** Only the OpenID Connect
+   provider checked that a connection belonged to one of its own users. Under Cloudflare Access, `lookupUser`
+   accepted any row of `users`, so a connection made under OpenID Connect (by someone its allowlist no longer
+   admitted) or under the development sign-in (a name anyone could type, admin box ticked) kept working, with
+   `ADMIN_EMAILS` applied to it. With no sign-in configured at all, the `users` table decided, with the roles saved
+   at consent, so a self-declared development admin, or an admin since taken off `ADMIN_EMAILS`, stayed admin for up
+   to `GRANT_MAX_DAYS`. Now Access honours only `access:` ids, the development sign-in only `dev:` ids, and with no
+   sign-in no connection works. Test: `test/identity.test.ts`, "ends connections made under another provider, and all
+   of them when sign-in is removed". Not proven against a real Access team; a custom provider written from the README
+   must still check its own prefix in `lookupUser`, as the README now says.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development
