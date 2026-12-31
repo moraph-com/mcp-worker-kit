@@ -27,6 +27,10 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- The development sign-in keeps people apart whatever script their names use. It built the account id from a-z and 0-9
+  only, so every name without them ("Иван", "Анна", "李雷") was one account, `dev:-`, and the second person to sign in
+  got the first one's notes and connections without being told. A name with no letter or digit is now refused with a
+  message saying so. Names in a-z and 0-9 keep the ids they had.
 - On a narrow screen (320 CSS pixels) the info page at `/` and the connections page no longer scroll sideways. Their
   tables were wider than the screen, so the whole page scrolled and the Disconnect buttons were off-screen (WCAG 1.4.10
   Reflow). Each table now scrolls in its own labelled region, which can be focused to scroll it from the keyboard.

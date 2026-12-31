@@ -15,3 +15,10 @@ The defects below were found otherwise.
    containing block of its visually hidden labels. Test: `test/index.test.ts`, "every table scrolls in its own
    labelled region". Checked in Chromium at 320px and 1200px, light and dark: no page is wider than the screen. The
    test checks the markup and the style rule, not the rendered width.
+
+2. **Development sign-in merged people without saying so (silent failure).** `/dev/login` made the account id from
+   a-z and 0-9 only, so every name without them became `dev:-`: "Иван" signing in after "Анна" got her notes and
+   connections. The id now keeps letters and digits in any script (NFKC, lower case), and a name with no letter or
+   digit gets a 400 saying it needs one. Ids of names in a-z and 0-9 are unchanged. Test: `test/identity.test.ts`,
+   "keeps people whose names use other scripts apart". This is the localhost-only sign-in; the Access and OpenID
+   Connect ids come from the provider's subject and were never affected.
