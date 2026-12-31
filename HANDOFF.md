@@ -19,6 +19,16 @@ tokens or personal data in log lines and the audit trail, and what is left behin
    provider changes or is turned off". A custom `IdentityProvider` without `lookupUser` still falls back to the
    `users` table for any id; the README's example provider has its own `lookupUser`.
 
+2. **OpenID Connect admitted a look-alike of an allowed address, and made it admin (unvalidated input).** The
+   callback lower-cased the ID token's verified email before any check. Lower-casing the Kelvin sign (U+212A) gives a
+   plain `k`, so a provider-verified `\u212Aate@example.com`, another mailbox, was stored as `kate@example.com`, passed
+   `OIDC_ALLOWED_EMAILS` or `OIDC_ALLOWED_DOMAINS`, and got the `admin` role if that address was in `ADMIN_EMAILS`.
+   `allowed()` already refused the look-alike, but it only ever saw the lower-cased copy. The email is now lower-cased
+   only when it is plain ASCII, as Cloudflare Access already did, so the look-alike stays as verified and is refused.
+   Tests: `test/oidc.test.ts`, "refuses a Kelvin-sign look-alike of an allowed address" (and "of an allowed domain"),
+   and "gives no admin role to a Kelvin-sign look-alike of an address in ADMIN_EMAILS". Not proven: which real
+   providers let someone verify such an address; the fix doesn't depend on it.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development

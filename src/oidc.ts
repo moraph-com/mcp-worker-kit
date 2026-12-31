@@ -436,9 +436,11 @@ export const oidcProvider: IdentityProvider = {
       console.error(JSON.stringify({ msg: 'OIDC ID token refused' }));
       return failPage('The sign-in couldn’t be verified. Go back to your assistant and try again.', 401);
     }
-    // An email the provider hasn't verified is never trusted for ADMIN_EMAILS.
-    const email =
-      typeof claims.email === 'string' && claims.email_verified === true ? claims.email.toLowerCase() : null;
+    // An email the provider hasn't verified is never trusted for ADMIN_EMAILS. Lower-cased only when plain ASCII, as
+    // under Cloudflare Access: lower-casing the Kelvin sign (U+212A) gives a plain k, so a verified "\u212Aate@…" used
+    // to be stored, admitted and made admin as "kate@…", another person's address.
+    const raw = typeof claims.email === 'string' && claims.email_verified === true ? claims.email : null;
+    const email = raw && ASCII_EMAIL.test(raw) ? raw.toLowerCase() : raw;
     if (!admits(email, claims, doc.issuer, env)) {
       console.error(JSON.stringify({ msg: 'OIDC sign-in not on the allowlist', verified_email: !!email }));
       return failPage('Your account isn’t allowed to connect assistants to this server.', 403);

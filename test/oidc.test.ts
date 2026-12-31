@@ -349,6 +349,19 @@ describe('OpenID Connect sign-in', () => {
     ['another domain', { OIDC_ALLOWED_DOMAINS: 'other.example' }, {}, false],
     ['an unverified email', { OIDC_ALLOWED_DOMAINS: 'example.com' }, { email_verified: false }, false],
     ['a look-alike domain', { OIDC_ALLOWED_DOMAINS: 'example.com' }, { email: 'g@evil-example.com' }, false],
+    // Lower-casing the Kelvin sign (U+212A) gives a plain k: the address the provider verified is not the one listed.
+    [
+      'a Kelvin-sign look-alike of an allowed address',
+      { OIDC_ALLOWED_DOMAINS: '', OIDC_ALLOWED_EMAILS: 'kate@example.com' },
+      { email: '\u212Aate@example.com' },
+      false,
+    ],
+    [
+      'a Kelvin-sign look-alike of an allowed domain',
+      { OIDC_ALLOWED_DOMAINS: 'kitco.example' },
+      { email: 'g@\u212Aitco.example' },
+      false,
+    ],
     ['anyone, by explicit choice', { OIDC_ALLOWED_DOMAINS: '', OIDC_ALLOW_ANY_USER: '1' }, { email: undefined }, true],
   ] as [string, Partial<Env>, Record<string, unknown>, boolean][])
     it(`${ok ? 'admits' : 'refuses'} ${what}`, async () => {
@@ -359,6 +372,20 @@ describe('OpenID Connect sign-in', () => {
       assert.equal(back.status, ok ? 302 : 403, what);
       assert.equal(k.rows('SELECT * FROM oidc_sessions').length, ok ? 1 : 0);
     });
+
+  it('gives no admin role to a Kelvin-sign look-alike of an address in ADMIN_EMAILS', async () => {
+    const k = setup({ ...VARS, OIDC_ALLOWED_DOMAINS: '', OIDC_ALLOW_ANY_USER: '1', ADMIN_EMAILS: 'kate@example.com' });
+    const { at, stateCookie } = await startSignIn(k);
+    override = { email: '\u212Aate@example.com' };
+    const session = cookieOf(await callback(k, at.searchParams.get('state')!, stateCookie), '__Host-kit_oidc')!;
+    const u = await oidcProvider.currentUser(
+      new Request(`${ORIGIN}/`, { headers: { cookie: session } }),
+      k.env,
+      new URL(ORIGIN),
+    );
+    assert.equal(u?.email, '\u212Aate@example.com', 'stored as the provider verified it');
+    assert.deepEqual(u?.roles, []);
+  });
 
   it('says "try again" when the provider lists an endpoint that is not https', async () => {
     const k = setup(VARS);
