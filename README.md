@@ -279,7 +279,7 @@ sequenceDiagram
 - **Tokens work only where they were issued for.** Each token records its resource (RFC 8707, `<origin>/mcp`), and
   `/mcp` refuses tokens issued for anything else.
 - **Access is checked on every call, not once.** Each request re-checks the token, the grant and the person
-  (`users.disabled_at`, or your provider's `lookupUser`), and the person's roles as they are now. Disabling someone
+  (`users.disabled_at`, then your provider's `admit` or `lookupUser`), and the person's roles as they are now. Disabling someone
   stops all their assistants at once, and token refreshes for them stop too.
 - **People can end connections themselves.** The connections page (`/oauth/continue/connections`) lists only the
   signed-in person's own connections. Disconnecting is a form that works only from that page (`Origin` checked) and
@@ -405,6 +405,10 @@ export const myProvider: IdentityProvider = {
   },
 };
 ```
+
+`lookupUser` runs after the token is checked, so it adds its own wait to every `/mcp` request. If the person's `users`
+row is enough to decide (as for the built-in providers), write `admit(row, env)` instead: it is given that row, read in
+the same D1 query as the token, and returns the person or null without doing any I/O itself.
 
 Never write a provider that accepts a password typed into this server. The point is that the assistant's sign-in goes
 through the sign-in your people already trust, with its two-step verification and its rules.

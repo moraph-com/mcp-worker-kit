@@ -30,9 +30,13 @@ export function setup(vars: Partial<Env> = { DEV_LOGIN: '1' }, opts: { latency?:
     passThroughOnException() {},
     props: {},
   } as unknown as ExecutionContext;
+  /** The response, without waiting for what was handed to `waitUntil`. `settle()` waits for that. */
+  const respond = (path: string, init: RequestInit = {}) =>
+    worker.fetch(new Request(new URL(path, ORIGIN), init), env, ctx);
+  const settle = () => Promise.all(pending.splice(0));
   async function call(path: string, init: RequestInit = {}) {
-    const res = await worker.fetch(new Request(new URL(path, ORIGIN), init), env, ctx);
-    await Promise.all(pending.splice(0));
+    const res = await respond(path, init);
+    await settle();
     return res;
   }
   const rows = (sql: string, ...b: unknown[]) =>
@@ -40,9 +44,47 @@ export function setup(vars: Partial<Env> = { DEV_LOGIN: '1' }, opts: { latency?:
       .prepare(sql)
       .all(...(b as never[]))
       .map((r) => ({ ...r }));
-  return { env, db, call, rows };
+  return { env, db, call, respond, settle, rows };
 }
 export type Kit = ReturnType<typeof setup>;
+
+/**
+ * How many D1 round trips a request waits for before it is answered: rounds of D1 calls, one after another. Calls
+ * made at the same time (`Promise.all`) are one round, and work handed to `waitUntil` (the audit row) isn't counted,
+ * because the answer doesn't wait for it. In production each round is a network round trip to D1, so this is the
+ * part of a request's time that the code decides.
+ *
+ * Every D1 call is held until no new one has arrived for a few milliseconds, then that round is let go together.
+ */
+export async function roundTrips(
+  k: Kit,
+  path: string,
+  init: RequestInit = {},
+): Promise<{ rounds: number; res: Response }> {
+  const held: (() => void)[] = [];
+  k.db.gate.wait = () => new Promise<void>((r) => held.push(r));
+  let rounds = 0;
+  let done = false;
+  const answer = k.respond(path, init).finally(() => {
+    done = true;
+  });
+  try {
+    while (!done) {
+      await new Promise((r) => setTimeout(r, 5));
+      if (done) break; // calls still held now were handed to waitUntil: the answer didn't wait for them
+      if (held.length) {
+        rounds++;
+        for (const go of held.splice(0)) go();
+      }
+    }
+  } finally {
+    k.db.gate.wait = null;
+    for (const go of held.splice(0)) go();
+  }
+  const res = await answer;
+  await k.settle();
+  return { rounds, res };
+}
 
 /** A form-encoded POST, as OAuth token and revocation requests are sent. */
 export const form = (o: Record<string, string>) => ({

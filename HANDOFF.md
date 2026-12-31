@@ -2,6 +2,29 @@
 
 Notes for whoever picks this up next: defects found and fixed, and what each fix does not prove.
 
+## Speed pass (December 2026)
+
+Every page and route was timed through the real `fetch` handler, with each D1 call made to wait 10 ms (a round trip
+from a Worker to D1 is of that order) and with large tables (50,000 notes, 50,000 pending requests, 250,000 audit
+rows) to look for full scans. The bench is a scratch script, not committed; the counts it measures are kept by
+`test/speed.test.ts`, which holds every D1 call and counts the rounds a request waits for before it is answered
+(`roundTrips` in `test/helpers.ts`). The pages that need no D1 (`/`, `/public`) answer in under 1 ms and were left
+alone. Scans were found only in the daily clean-up (a cron job, not a route) and in the demo `notes` queries (about
+4 ms at 50,000 notes), so nothing was changed for them. Round trips to D1, one after another, are what make the
+routes slow, so the fixes below remove them.
+
+1. **Every signed-in `/mcp` request waited for D1 twice before it started.** `authenticate` read the token and its
+   grant, then, in a second query, the person (`resolveUser`, or the provider's `lookupUser`, which for Access and
+   OpenID Connect was the same `users` read plus a rule). The person's `users` row now comes in the token's query
+   (`GRANT_USER_COLUMNS`, `userOf` in `src/identity.ts`), and the built-in providers' rule moved from `lookupUser` to
+   a new optional `admit(row, env)`, which is given that row and does no I/O. A provider that still defines
+   `lookupUser` is still asked, as before. With 10 ms per D1 call, `initialize`, `tools/list` and `prompts/list` went
+   from 21.9 ms to 11.3 ms, and every tool call, prompt and resource read is 10 ms quicker. Test:
+   `test/speed.test.ts`, "answers a signed-in /mcp request after one D1 round trip", and the same under Access and
+   OpenID Connect, which also check that disabling someone, taking them off `ADMIN_EMAILS` or off the OpenID Connect
+   allowlist still takes effect on the next request. Not proven: the time saved on real D1, which depends on how far
+   the Worker runs from the database.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development

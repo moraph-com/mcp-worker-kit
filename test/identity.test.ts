@@ -6,7 +6,13 @@ import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import worker from '../src/index.ts';
 import type { Env } from '../src/env.ts';
-import { accessProvider, IdentityUnavailableError, resetAccessKeys, verifyAccessJwt } from '../src/identity.ts';
+import {
+  accessProvider,
+  IdentityUnavailableError,
+  resetAccessKeys,
+  resolveUser,
+  verifyAccessJwt,
+} from '../src/identity.ts';
 import { b64url } from '../src/util.ts';
 import { createD1 } from './d1.ts';
 import { REDIRECT, pkce, registerClient, setup } from './helpers.ts';
@@ -194,17 +200,17 @@ describe('Cloudflare Access sign-in', () => {
     assert.equal(fetches, 1);
   });
 
-  // Roles are never trusted from the time of consent: lookupUser recomputes them on every request.
+  // Roles are never trusted from the time of consent: resolveUser recomputes them on every request, through the provider's admit.
   it('re-derives roles on every call, so removing someone from ADMIN_EMAILS takes effect at once', async () => {
     const db = createD1();
     const e = { ...env, DB: db as unknown as D1Database } as Env;
     db.sqlite.exec(
       "INSERT INTO users (id, name, email, roles) VALUES ('access:user-1', 'boss@example.com', 'boss@example.com', '[\"admin\"]')",
     );
-    assert.deepEqual((await accessProvider.lookupUser!('access:user-1', e))?.roles, ['admin']);
-    assert.deepEqual((await accessProvider.lookupUser!('access:user-1', { ...e, ADMIN_EMAILS: '' }))?.roles, []);
+    assert.deepEqual((await resolveUser('access:user-1', e, accessProvider))?.roles, ['admin']);
+    assert.deepEqual((await resolveUser('access:user-1', { ...e, ADMIN_EMAILS: '' }, accessProvider))?.roles, []);
     db.sqlite.exec("UPDATE users SET disabled_at = datetime('now')");
-    assert.equal(await accessProvider.lookupUser!('access:user-1', e), null);
+    assert.equal(await resolveUser('access:user-1', e, accessProvider), null);
   });
 
   it('maps the person and the admin role from ADMIN_EMAILS', async () => {

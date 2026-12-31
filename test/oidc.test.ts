@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import type { Env } from '../src/env.ts';
-import { providerFor } from '../src/identity.ts';
+import { providerFor, resolveUser } from '../src/identity.ts';
 import { daily } from '../src/oauth.ts';
 import { admits, allowed, modulusBits, oidcProvider, resetOidcCache } from '../src/oidc.ts';
 import { b64url, safeNext } from '../src/util.ts';
@@ -653,12 +653,12 @@ describe('OpenID Connect allowlist and edge cases', () => {
     const id = k.rows("SELECT id FROM users WHERE id LIKE 'oidc:%'")[0].id as string;
     const req = new Request(`${ORIGIN}/`, { headers: { cookie: session } });
     assert.ok(await oidcProvider.currentUser(req, k.env, new URL(ORIGIN)));
-    assert.ok(await oidcProvider.lookupUser!(id, k.env));
+    assert.ok(await resolveUser(id, k.env, oidcProvider));
     const removed = { ...k.env, OIDC_ALLOWED_DOMAINS: 'other.com' } as Env;
     assert.equal(await oidcProvider.currentUser(req, removed, new URL(ORIGIN)), null, 'the consent screen');
-    assert.equal(await oidcProvider.lookupUser!(id, removed), null, 'tool calls and refreshes');
+    assert.equal(await resolveUser(id, removed, oidcProvider), null, 'tool calls and refreshes');
     k.db.sqlite.prepare("INSERT INTO users (id, name, roles) VALUES ('access:x', 'X', '[]')").run();
-    assert.equal(await oidcProvider.lookupUser!('access:x', { ...k.env, OIDC_ALLOW_ANY_USER: '1' } as Env), null);
+    assert.equal(await resolveUser('access:x', { ...k.env, OIDC_ALLOW_ANY_USER: '1' } as Env, oidcProvider), null);
   });
 
   it('puts the issuer in the user id', async () => {

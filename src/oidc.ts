@@ -247,14 +247,9 @@ export const oidcProvider: IdentityProvider = {
   logoutUrl: (next) => `/oidc/logout?next=${encodeURIComponent(next)}`,
   // On every tool call and refresh: the users table decides (disabled_at), the allowlist must still admit the person,
   // and roles follow ADMIN_EMAILS as it is now. Connections made under another provider end when this one takes over.
-  async lookupUser(id, env) {
-    if (!id.startsWith('oidc:')) return null;
-    const u = await one<{ id: string; name: string; email: string | null }>(
-      env,
-      'SELECT id, name, email FROM users WHERE id = ? AND disabled_at IS NULL',
-      id,
-    );
-    if (!u || !allowed(u.email, env)) return null;
+  // The users row comes with the token check, so this costs no D1 call of its own.
+  admit(u, env) {
+    if (!u.id.startsWith('oidc:') || !allowed(u.email, env)) return null;
     return { id: u.id, name: u.name, email: u.email, roles: adminRoles(u.email, env) };
   },
   async routes(request, env, url) {

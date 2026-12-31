@@ -57,6 +57,20 @@ export interface User {
   roles: string[];
 }
 
+/**
+ * A person's row in the `users` table, as {@link IdentityProvider.admit} is given it. For adopters who write their own
+ * provider's `admit`.
+ *
+ * @public
+ */
+export interface UserRow {
+  id: string;
+  name: string;
+  email: string | null;
+  /** A JSON array of strings, as stored. */
+  roles: string;
+}
+
 /** A sign-in source. Return it from {@link providerFor} to put it in use. */
 export interface IdentityProvider {
   /** A short name for logs and error pages. `'none'` is reserved for {@link noProvider}. */
@@ -76,9 +90,20 @@ export interface IdentityProvider {
   routes?(request: Request, env: Env, url: URL): Promise<Response | null>;
   /**
    * Optional: re-check a person on every tool call and every token refresh (still employed? still allowed?). Return
-   * null to end all of their connections at once. Without it, the `users` table decides, through `users.disabled_at`.
+   * null to end all of their connections at once. Without it, the `users` table decides, through `users.disabled_at`
+   * and {@link IdentityProvider.admit}.
+   *
+   * It costs a call of its own after the token is checked, on every `/mcp` request. If your check needs only the
+   * person's `users` row, write `admit` instead: that row comes in the same D1 query as the token.
    */
   lookupUser?(id: string, env: Env): Promise<User | null>;
+  /**
+   * Optional, when there is no `lookupUser`: the person as they are now, from their `users` row (never a disabled
+   * one), or null to refuse them. It must not do I/O: the row is read in the same D1 query that checks the token or
+   * the grant, so a `/mcp` request needs one round trip to D1 before it is answered, not two. Without it, the row's
+   * `roles` column gives the roles.
+   */
+  admit?(row: UserRow, env: Env): User | null;
   /**
    * Optional: where to sign out of this server, returning to `next` afterwards. The consent screen offers it as
    * "Not you?", so someone at a shared computer can switch accounts.
@@ -123,12 +148,42 @@ const parseRoles = (raw: string): string[] => {
  */
 export async function resolveUser(id: string, env: Env, idp: IdentityProvider): Promise<User | null> {
   if (idp.lookupUser) return idp.lookupUser(id, env);
-  const u = await one<{ id: string; name: string; email: string | null; roles: string }>(
+  const u = await one<UserRow>(
     env,
     'SELECT id, name, email, roles FROM users WHERE id = ? AND disabled_at IS NULL',
     id,
   );
-  return u ? { id: u.id, name: u.name, email: u.email, roles: parseRoles(u.roles) } : null;
+  return u ? admitRow(u, env, idp) : null;
+}
+
+/** The provider's `admit`, or by default the row with its stored roles. */
+const admitRow = (u: UserRow, env: Env, idp: IdentityProvider): User | null =>
+  idp.admit ? idp.admit(u, env) : { id: u.id, name: u.name, email: u.email, roles: parseRoles(u.roles) };
+
+/**
+ * Columns and join that read a grant's person in the same query as the grant (`g` is `oauth_grants`), for
+ * {@link userOf}. A disabled person comes back as no row, as in {@link resolveUser}.
+ */
+export const GRANT_USER_COLUMNS = 'u.id AS u_id, u.name AS u_name, u.email AS u_email, u.roles AS u_roles';
+export const GRANT_USER_JOIN = 'LEFT JOIN users u ON u.id = g.user_id AND u.disabled_at IS NULL';
+
+/** A row read with {@link GRANT_USER_COLUMNS}. */
+export interface WithGrantUser {
+  user_id: string;
+  u_id: string | null;
+  u_name: string | null;
+  u_email: string | null;
+  u_roles: string | null;
+}
+
+/**
+ * {@link resolveUser} for a row that already holds the person's `users` columns ({@link GRANT_USER_COLUMNS}), so it
+ * needs no D1 call of its own. A provider with `lookupUser` is still asked, as before.
+ */
+export async function userOf(row: WithGrantUser, env: Env, idp: IdentityProvider): Promise<User | null> {
+  if (idp.lookupUser) return idp.lookupUser(row.user_id, env);
+  if (row.u_id === null) return null;
+  return admitRow({ id: row.u_id, name: row.u_name ?? '', email: row.u_email, roles: row.u_roles ?? '[]' }, env, idp);
 }
 
 // ---------------------------------------------------------------- Cloudflare Access
@@ -236,14 +291,8 @@ export const accessProvider: IdentityProvider = {
   // On every tool call and refresh: the person must not be disabled in the users table, and their roles follow
   // ADMIN_EMAILS as it is now, not as it was when they connected. Access itself can't be asked here: it only vouches
   // for a browser that is passing through it, so GRANT_MAX_DAYS bounds how long a removal from Access goes unnoticed.
-  async lookupUser(id, env) {
-    const u = await one<{ id: string; name: string; email: string | null }>(
-      env,
-      'SELECT id, name, email FROM users WHERE id = ? AND disabled_at IS NULL',
-      id,
-    );
-    return u ? { id: u.id, name: u.name, email: u.email, roles: adminRoles(u.email, env) } : null;
-  },
+  // The users row comes with the token check (admit), so this costs no D1 call of its own.
+  admit: (u, env) => ({ id: u.id, name: u.name, email: u.email, roles: adminRoles(u.email, env) }),
   // Access protects /oauth/continue itself, so a request that reaches the Worker there without a token means Access
   // isn't set up on that path. There is nowhere useful to send the person, and the error page says what's missing.
   loginUrl: () => null,

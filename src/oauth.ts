@@ -62,7 +62,16 @@ import {
 } from './config.ts';
 import { fetchClientMetadata, isUrlClientId, MetadataError } from './clientmeta.ts';
 import type { Env } from './env.ts';
-import { IdentityUnavailableError, resolveUser, type IdentityProvider, type User } from './identity.ts';
+import {
+  GRANT_USER_COLUMNS,
+  GRANT_USER_JOIN,
+  IdentityUnavailableError,
+  resolveUser,
+  userOf,
+  type IdentityProvider,
+  type User,
+  type WithGrantUser,
+} from './identity.ts';
 import {
   all,
   b64url,
@@ -1201,7 +1210,7 @@ interface Caller {
  *
  * Checks that the token is a live access token, that it was issued **for this server's resource** (audience binding,
  * MCP authorization "Token Handling"), that its grant hasn't been revoked or passed `GRANT_MAX_DAYS`, and that the
- * person may still connect ({@link resolveUser}), with their current roles. Disabling someone stops all their
+ * person may still connect ({@link userOf}), with their current roles. Disabling someone stops all their
  * assistants on the next request.
  *
  * Only the `Authorization` header is accepted: tokens in the query string are refused (MCP authorization, "Token
@@ -1221,15 +1230,17 @@ export async function authenticate(
   const m = /^(\S+) +(\S+)$/.exec(h.trim());
   const raw = m && m[1].toLowerCase() === 'bearer' ? unprefix(m[2], ACCESS_PREFIX) : null;
   if (!raw) return { error: 'invalid_token' };
-  const row = await one<Grant & { expires_at: string; last_used_at: string | null }>(
+  // The person's users row comes in the same query (userOf), so a request waits for one D1 round trip here, not two.
+  const row = await one<Grant & WithGrantUser & { expires_at: string; last_used_at: string | null }>(
     env,
-    `SELECT t.expires_at, g.* FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id
+    `SELECT t.expires_at, g.*, ${GRANT_USER_COLUMNS} FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id
+     ${GRANT_USER_JOIN}
      WHERE t.token_hash = ? AND t.kind = 'access' AND t.resource = ? AND g.revoked_at IS NULL`,
     await sha256(raw),
     resourceUrl(url),
   );
   if (!row || row.expires_at <= sqlTime(Date.now()) || grantEnds(row) <= Date.now()) return { error: 'invalid_token' };
-  const user = await resolveUser(row.user_id, env, idp);
+  const user = await userOf(row, env, idp);
   if (!user) return { error: 'invalid_token' };
   // Write last_used_at at most every five minutes, so a busy assistant doesn't turn every read into a D1 write. It is
   // bookkeeping (my_connections shows it), so it runs after the answer, as audit() in mcp.ts does: a failed write (D1

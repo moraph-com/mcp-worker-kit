@@ -14,6 +14,13 @@ const plain = <T>(r: unknown) => ({ ...(r as object) }) as T;
 // latency: wait a macrotask before each query, as a network round trip to D1 would, so concurrent requests interleave.
 const tick = (on: boolean) => (on ? new Promise((r) => setImmediate(r)) : Promise.resolve());
 
+/**
+ * Waited for at the start of every D1 call (`first`, `all`, `run`, `raw`, `batch`) when set: {@link roundTrips} uses
+ * it to hold calls and count how many rounds of them a request makes.
+ */
+type Gate = { wait: (() => Promise<void>) | null };
+const gated = (g: Gate) => (g.wait ? g.wait() : Promise.resolve());
+
 /** A failure {@link createD1}'s `failNext` set up: the next statement whose SQL matches throws `error`. */
 type Failure = { match: (sql: string) => boolean; error: Error };
 
@@ -29,17 +36,27 @@ class Statement {
   args: SQLInputValue[];
   latency: boolean;
   failures: Failure[];
-  constructor(db: DatabaseSync, sql: string, args: SQLInputValue[] = [], latency = false, failures: Failure[] = []) {
+  gate: Gate;
+  constructor(
+    db: DatabaseSync,
+    sql: string,
+    args: SQLInputValue[] = [],
+    latency = false,
+    failures: Failure[] = [],
+    gate: Gate = { wait: null },
+  ) {
     this.db = db;
     this.sql = sql;
     this.args = args;
     this.latency = latency;
     this.failures = failures;
+    this.gate = gate;
   }
   bind(...args: unknown[]) {
-    return new Statement(this.db, this.sql, args.map(norm), this.latency, this.failures);
+    return new Statement(this.db, this.sql, args.map(norm), this.latency, this.failures, this.gate);
   }
   async first<T>(col?: string): Promise<T | null> {
+    await gated(this.gate);
     await tick(this.latency);
     failIfAsked(this.failures, this.sql);
     const r = this.db.prepare(this.sql).get(...this.args);
@@ -47,6 +64,7 @@ class Statement {
     return (col ? (r as Record<string, unknown>)[col] : plain(r)) as T;
   }
   async all<T>() {
+    await gated(this.gate);
     await tick(this.latency);
     failIfAsked(this.failures, this.sql);
     return {
@@ -59,12 +77,14 @@ class Statement {
     };
   }
   async run() {
+    await gated(this.gate);
     await tick(this.latency);
     failIfAsked(this.failures, this.sql);
     const r = this.db.prepare(this.sql).run(...this.args);
     return { success: true, results: [], meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } };
   }
   async raw() {
+    await gated(this.gate);
     failIfAsked(this.failures, this.sql);
     return this.db
       .prepare(this.sql)
@@ -94,9 +114,11 @@ export function createD1(opts: { latency?: boolean } = {}) {
     .sort())
     db.exec(readFileSync(join(dir, f), 'utf8'));
   const failures: Failure[] = [];
+  const gate: Gate = { wait: null };
   return {
     sqlite: db,
-    prepare: (sql: string) => new Statement(db, sql, [], !!opts.latency, failures),
+    gate,
+    prepare: (sql: string) => new Statement(db, sql, [], !!opts.latency, failures, gate),
     failNext(
       match: RegExp | ((sql: string) => boolean),
       error: Error = new Error('D1_ERROR: failure set up by the test'),
@@ -104,6 +126,7 @@ export function createD1(opts: { latency?: boolean } = {}) {
       failures.push({ match: typeof match === 'function' ? match : (sql) => match.test(sql), error });
     },
     async batch(stmts: Statement[]) {
+      await gated(gate);
       await tick(!!opts.latency);
       db.exec('BEGIN');
       try {
