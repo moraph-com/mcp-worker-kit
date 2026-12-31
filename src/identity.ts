@@ -22,9 +22,9 @@
  * it from {@link providerFor}. The README section "Plugging in your sign-in" shows how.
  */
 import type { Env } from './env.ts';
+import { verifyRs256, type Jwk } from './jwt.ts';
 import { oidcConfigured, oidcProvider } from './oidc.ts';
 import {
-  b64urlDecode,
   clean,
   esc,
   one,
@@ -128,7 +128,6 @@ export async function resolveUser(id: string, env: Env, idp: IdentityProvider): 
 }
 
 // ---------------------------------------------------------------- Cloudflare Access
-type Jwk = JsonWebKey & { kid?: string };
 /** The team's signing keys, cached per isolate. `at` is the time of the last successful fetch. */
 let jwksCache: { domain: string; at: number; keys: Jwk[] } | null = null;
 /** The time of the last fetch attempt, successful or not. Used to throttle refetches. */
@@ -145,8 +144,6 @@ const JWKS_REFETCH_SECONDS = 30;
 export const MAX_STALE_SECONDS = 86_400;
 /** How long to wait for the JWKS before giving up. A hung fetch would otherwise hold the sign-in request open. */
 const JWKS_TIMEOUT_MS = 5000;
-/** Allowed clock difference between Access and this Worker when checking `exp` and `nbf` (RFC 7519 §4.1.4). */
-const SKEW_SECONDS = 60;
 
 /**
  * The JWK with this `kid` from the team's JWKS (`https://<team>/cdn-cgi/access/certs`), fetching or refetching as the
@@ -208,25 +205,17 @@ export const resetAccessKeys = (): void => {
   jwksTried = 0;
 };
 
-const decodeJson = (part: string): unknown => JSON.parse(new TextDecoder().decode(b64urlDecode(part)));
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-
 /**
  * Verifies a Cloudflare Access JWT and returns its claims, or null if it isn't valid for this application.
  *
- * Checks, in order:
+ * The header, key, signature, `exp` and `nbf` are checked by {@link verifyRs256}, the same check OpenID Connect
+ * sign-in uses: RS256 only (no `none`, no HS256 with the public key, no `crit`), the key chosen by `kid` from the
+ * team's JWKS and refused unless it is an RSA signing key of at least 2048 bits, and the signature verified before any
+ * claim is trusted. Then the Access claims: `aud` contains `ACCESS_AUD` (this Access application, not another app of
+ * the same team), `iss` is the team domain, and `sub` is present.
  *
- * 1. **The algorithm is pinned to RS256.** `alg` comes from the token and the attacker controls the token, so the
- *    verifier never lets it choose: `none`, and HS256 signed with the public key (algorithm confusion, RFC 8725
- *    §2.1 and §3.1), are both refused.
- * 2. **The key** is chosen by `kid` from the team's JWKS and imported as an RS256 key, whatever the JWK itself says.
- * 3. **The signature** over `header.payload` is verified before any claim is trusted.
- * 4. **The claims:** `aud` contains `ACCESS_AUD` (this Access application, not another app of the same team), `iss`
- *    is the team domain, `exp` hasn't passed and `nbf` has (both with {@link SKEW_SECONDS} of leeway), and `sub` is
- *    present.
- *
- * Never throws. Every failure, including network errors fetching the keys, is a null.
- *
+ * @throws {IdentityUnavailableError} When the keys can't be fetched and none are cached (f033125f). Every other
+ *   failure is a null.
  * @param now - Milliseconds since the epoch. Overridable for tests.
  */
 export async function verifyAccessJwt(
@@ -237,41 +226,18 @@ export async function verifyAccessJwt(
   const domain = String(env.ACCESS_TEAM_DOMAIN || '')
     .replace(/^https:\/\//, '')
     .replace(/\/+$/, '');
-  const parts = token.split('.');
-  if (!domain || !env.ACCESS_AUD || parts.length !== 3) return null;
-  try {
-    const header = decodeJson(parts[0]);
-    if (!isRecord(header) || header.alg !== 'RS256' || typeof header.kid !== 'string') return null;
-    const jwk = await accessKey(domain, header.kid);
-    if (!jwk || jwk.kty !== 'RSA') return null;
-    const key = await crypto.subtle.importKey(
-      'jwk',
-      { kty: 'RSA', n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
-      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-      false,
-      ['verify'],
-    );
-    const ok = await crypto.subtle.verify(
-      'RSASSA-PKCS1-v1_5',
-      key,
-      b64urlDecode(parts[2]),
-      new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
-    );
-    if (!ok) return null;
-    const claims = decodeJson(parts[1]);
-    if (!isRecord(claims)) return null;
-    const aud: unknown[] = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    const t = Math.floor(now / 1000);
-    if (!aud.includes(env.ACCESS_AUD)) return null;
-    if (claims.iss !== `https://${domain}`) return null;
-    if (typeof claims.exp !== 'number' || claims.exp < t - SKEW_SECONDS) return null;
-    if (typeof claims.nbf === 'number' && claims.nbf > t + SKEW_SECONDS) return null;
-    if (typeof claims.sub !== 'string' || !claims.sub) return null;
-    return claims;
-  } catch (e) {
-    if (e instanceof IdentityUnavailableError) throw e; // (couldn't check is not invalid: f033125f)
-    return null;
-  }
+  if (!domain || !env.ACCESS_AUD) return null;
+  const claims = await verifyRs256(
+    token,
+    (kid) => (kid === undefined ? Promise.resolve(null) : accessKey(domain, kid)),
+    now,
+  );
+  if (!claims) return null;
+  const aud: unknown[] = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (!aud.includes(env.ACCESS_AUD)) return null;
+  if (claims.iss !== `https://${domain}`) return null;
+  if (typeof claims.sub !== 'string' || !claims.sub) return null;
+  return claims;
 }
 
 /** Roles under Access: `admin` if the email is in `ADMIN_EMAILS` (case-insensitive), otherwise none. */
