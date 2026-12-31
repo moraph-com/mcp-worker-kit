@@ -11,3 +11,10 @@ Each fix below has its own commit and a test that fails without it.
    that wasn't there. It now gets `400 invalid_request` saying what to send, as `/oauth/token` already did (RFC 7009
    §2.2.1, RFC 6749 §5.2). Test: `test/oauth.test.ts`, "says the request is malformed, not that the client is
    unknown, when the body is unreadable".
+2. **On a phone, the home page and the connections page scrolled sideways.** At 360 px wide, the tool, resource and
+   prompt tables made the home page 431 px wide, and the connections table made that page 484 px wide, with the
+   Disconnect button partly off screen (WCAG 2.2 SC 1.4.10, Reflow). Each table now sits in a named box that scrolls
+   sideways on its own and can take keyboard focus (`scroll()` in `src/util.ts`). The box is positioned, because the
+   absolutely positioned hidden "Disconnect <name>" text was also making the page wider. Checked in Chromium at 1280
+   and 360 px, light and dark: neither page is wider than the screen any more. Wide screens look as they did. Test:
+   `test/index.test.ts`, "pages on a narrow screen".

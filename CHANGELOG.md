@@ -31,6 +31,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   and resources share one name rule (`src/names.ts`), with the audit trail's 64-character limit beside it.
 - `POST /oauth/revoke` answers an unreadable body (not JSON, not an object, over 16 KB) with `400 invalid_request`
   instead of `401 invalid_client` "Unknown client.".
+- On a narrow screen the home page and the connections page no longer scroll sideways: each table scrolls inside its
+  own box, which keyboard users can focus and scroll too.
 
 ## [0.7.0] - 2026-12-20
 

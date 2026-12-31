@@ -8,7 +8,7 @@ import { PROMPTS } from '../src/prompts/index.ts';
 import { RESOURCE_TEMPLATES, RESOURCES } from '../src/resources/index.ts';
 import { TOOLS } from '../src/tools/index.ts';
 import { esc } from '../src/util.ts';
-import { setup } from './helpers.ts';
+import { connect, devLogin, setup } from './helpers.ts';
 
 describe('basic routes', () => {
   it('GET / lists every tool, escaped, with a public cache header', async () => {
@@ -171,5 +171,29 @@ describe('errors thrown while handling a request', () => {
     } finally {
       log.restore();
     }
+  });
+});
+
+describe('pages on a narrow screen (WCAG 2.2 SC 1.4.10, Reflow)', () => {
+  // Every table sits in a named box that scrolls sideways on its own and takes keyboard focus, so a phone never has to
+  // scroll the whole page sideways. The box is positioned, so the hidden "Disconnect <name>" text stays inside it.
+  const boxed = (html: string) => {
+    const tables = html.match(/<table>/g)?.length ?? 0;
+    const boxes = html.match(/<div class="scroll" role="region" aria-label="[^"]+" tabindex="0"><table>/g)?.length ?? 0;
+    assert.ok(tables > 0, 'the page has a table');
+    assert.equal(boxes, tables, 'every table is in a scroll box');
+    assert.match(html, /\.scroll\{position:relative;max-width:100%;overflow-x:auto\}/);
+  };
+
+  it('boxes the tables on the home page', async () => {
+    boxed(await (await setup().call('/')).text());
+  });
+
+  it('boxes the table on the connections page', async () => {
+    const k = setup();
+    await connect(k);
+    const res = await k.call('/oauth/continue/connections', { headers: { cookie: await devLogin(k) } });
+    assert.equal(res.status, 200);
+    boxed(await res.text());
   });
 });
