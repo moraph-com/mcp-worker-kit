@@ -73,6 +73,15 @@ describe('basic routes', () => {
     }
   });
 
+  it('sizes text from the browser’s default font size, so a larger setting makes every page larger', async () => {
+    // With `body{font:16px…}` a browser set to a 24px default still showed 16px body text, while the `rem`-sized
+    // heading and hints grew to 36px and 21px. No font size in the stylesheet may be in pixels.
+    const html = await (await setup().call('/')).text();
+    const style = /<style>([^<]*)<\/style>/.exec(html)![1];
+    assert.match(style, /body\{font:100%\/1\.5 /);
+    assert.doesNotMatch(style, /font(-size)?:[^;}]*\d+px/);
+  });
+
   it('robots.txt is plain text and disallows all but /', async () => {
     const res = await setup().call('/robots.txt');
     assert.equal(res.status, 200);

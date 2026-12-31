@@ -288,7 +288,10 @@ export const json = (body: unknown, status = 200, extra: Record<string, string> 
   });
 
 // ---------------------------------------------------------------- HTML pages (sign-in, consent, errors, info)
-const STYLE = `body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#fafafa;color:#1a1a1a}main{max-width:36rem;margin:3rem auto;padding:0 1rem}
+// Text is sized from the browser's own default (`100%`), never a fixed pixel size: someone who sets a larger default
+// font size because they see poorly gets it on every page. With `16px` here, body text stayed at 16px while headings
+// and the `rem`-sized hints grew, so the hints ended up larger than the text they explain.
+const STYLE = `body{font:100%/1.5 system-ui,sans-serif;margin:0;background:#fafafa;color:#1a1a1a}main{max-width:36rem;margin:3rem auto;padding:0 1rem}
 h1{font-size:1.5rem;line-height:1.25}code{font:0.9em ui-monospace,monospace;background:#eee;padding:0.1em 0.3em;border-radius:3px}
 button,input[type=text]{font:inherit;padding:0.5rem 0.9rem;border-radius:6px;border:1px solid #888}button{background:#1a1a1a;color:#fff;cursor:pointer}
 button.ghost{background:transparent;color:inherit}.small{font-size:0.875rem;color:#555}table{border-collapse:collapse}td,th{padding:0.3rem 0.6rem;border-bottom:1px solid #ddd;text-align:left}

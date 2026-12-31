@@ -2,6 +2,20 @@
 
 Notes for whoever picks this up next: defects found and fixed, and what each fix does not prove.
 
+## Accessibility pass on the shared page styles (December 2026)
+
+Every HTML page (info, development sign-in, consent, connections, errors) is built by `page()` in `src/util.ts` with
+one shared stylesheet, so that is where these were found and fixed. Each page was first run through axe-core
+(WCAG 2.0 to 2.2 A and AA, and best practice) in Chromium at 320px and 1200px, light and dark. That found nothing:
+labels, names, headings and text contrast already pass. The defects below were found by looking.
+
+1. **A larger default font size in the browser didn't make the text larger (resize text).** The stylesheet set
+   `body{font:16px…}`. With the browser's default at 24px, body text, buttons and inputs stayed at 16px, while the
+   `rem`-sized heading and hints grew to 36px and 21px, so the small print came out larger than the text it explains.
+   Body text is now `100%` of the browser's default. Test: `test/index.test.ts`, "sizes text from the browser’s
+   default font size". Checked in Chromium with a 24px default: body text 24px, hints 21px. The test checks the
+   style rule, not the rendered size.
+
 ## Fault hunt (December 2026)
 
 Every route was fuzzed first with empty, wrong-typed, oversized and malformed input (JSON-RPC methods and params,
