@@ -20,11 +20,29 @@ export async function getJson(url: string, init: RequestInit = {}): Promise<Reco
   const res = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   const text = await readBody(res, MAX_RESPONSE);
   if (text === null) throw new Error(`${path}: response over ${MAX_RESPONSE} bytes`);
-  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}${errorCodeIn(text)}`);
   const body: unknown = JSON.parse(text);
   if (!isRecord(body)) throw new Error(`${path}: not a JSON object`);
   return body;
 }
+
+/**
+ * The OAuth `error` code of an error response (RFC 6749 §5.2), as " <code>", or nothing. Only the code: it says what
+ * went wrong (`invalid_client`, `invalid_grant`) and is drawn from a fixed character set, where `error_description`
+ * is free text that could carry anything. Without it, a refused code exchange was logged as a bare "HTTP 400".
+ */
+function errorCodeIn(text: string): string {
+  try {
+    const j: unknown = JSON.parse(text);
+    const code = isRecord(j) ? j.error : undefined;
+    return typeof code === 'string' && isErrorCode(code) ? ` ${code}` : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Whether `s` looks like an OAuth error code: 1 to 64 printable ASCII characters, no quote or backslash (RFC 6749 §5.2). */
+export const isErrorCode = (s: string): boolean => /^[\x20\x21\x23-\x5b\x5d-\x7e]{1,64}$/.test(s);
 
 /** A per-isolate cache of one provider's key set. */
 interface KeySet {
