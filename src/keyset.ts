@@ -3,22 +3,13 @@
  * tokens with: Cloudflare Access (`identity.ts`) and OpenID Connect (`oidc.ts`). One copy, so a limit added for one
  * provider can't be missing from the other.
  */
-import { IdentityUnavailableError, MAX_STALE_SECONDS } from './identity.ts';
+import { FETCH_TIMEOUT_MS, KEYS_CACHE_SECONDS, KEYS_REFETCH_SECONDS, MAX_STALE_SECONDS } from './config.ts';
+import { IdentityUnavailableError } from './identity.ts';
 import { isRecord, type Jwk } from './jwt.ts';
 import { readBody } from './util.ts';
 
-/** How long to wait for a provider before giving up. A hung fetch would otherwise hold the sign-in request open. */
-const FETCH_TIMEOUT_MS = 5000;
 /** Discovery documents, key sets and token responses are a few KB. */
 const MAX_RESPONSE = 64 * 1024;
-/** How long fetched keys are trusted before they are fetched again. */
-const CACHE_SECONDS = 600;
-/**
- * The shortest time between fetches when a token names an unknown `kid` or the last fetch failed. Providers rotate
- * their keys, so an unknown `kid` is worth one refetch. Without this throttle, though, a stream of tokens with random
- * `kid`s, or a provider outage, would turn every sign-in attempt into an outbound request.
- */
-const REFETCH_SECONDS = 30;
 
 /**
  * GET (or `init`) a JSON object with a time limit and a size limit, never following a redirect: a redirect is refused
@@ -61,9 +52,9 @@ export function keySet(label: string): KeySet {
     async keys(uri, kid) {
       const now = Date.now();
       const cached = cache?.uri === uri ? cache : null;
-      const stale = !cached || now - cached.at >= CACHE_SECONDS * 1000;
+      const stale = !cached || now - cached.at >= KEYS_CACHE_SECONDS * 1000;
       const unknownKid = !!cached && !cached.keys.some((k) => k.kid === kid);
-      if ((stale || unknownKid) && now - tried >= REFETCH_SECONDS * 1000) {
+      if ((stale || unknownKid) && now - tried >= KEYS_REFETCH_SECONDS * 1000) {
         tried = now;
         try {
           const body = await getJson(uri);

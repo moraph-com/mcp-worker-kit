@@ -21,6 +21,7 @@
  * For a sign-in that isn't OpenID Connect (your app's own session cookie, say), implement `IdentityProvider` and return
  * it from {@link providerFor}. The README section "Plugging in your sign-in" shows how.
  */
+import { DEV_HOURS } from './config.ts';
 import type { Env } from './env.ts';
 import { verifyRs256, type Jwk } from './jwt.ts';
 import { keySet } from './keyset.ts';
@@ -133,8 +134,6 @@ export async function resolveUser(id: string, env: Env, idp: IdentityProvider): 
 // ---------------------------------------------------------------- Cloudflare Access
 /** The team's signing keys, cached per isolate, with the same limits and throttle as OpenID Connect's. */
 const accessKeys = keySet('Access JWKS');
-/** The oldest a cached key set (or OpenID Connect discovery document) may be and still be used while refetches fail. */
-export const MAX_STALE_SECONDS = 86_400;
 
 /**
  * The JWK with this `kid` from the team's JWKS (`https://<team>/cdn-cgi/access/certs`), fetched through the shared
@@ -232,7 +231,6 @@ export const accessProvider: IdentityProvider = {
 // ---------------------------------------------------------------- development sign-in
 /** `__Host-`: Secure, Path=/ and no Domain, so another subdomain can't plant or read it (RFC 6265bis §4.1.3.2). */
 const DEV_COOKIE = '__Host-kit_dev';
-const DEV_HOURS = 12;
 const MAX_FORM = 4 * 1024;
 const devOn = (env: Env, url: URL) => env.DEV_LOGIN === '1' && ['localhost', '127.0.0.1'].includes(url.hostname);
 const clearDevCookie = `${DEV_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;

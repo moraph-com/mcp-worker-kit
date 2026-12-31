@@ -3,13 +3,12 @@
  * (`oidc.ts`). Each provider finds its own key and checks its own claims (audience, issuer, nonce and so on); the parts
  * that must be the same everywhere live here, so a fix to one sign-in path can't miss the other.
  */
+import { SKEW_SECONDS } from './config.ts';
 import { b64urlDecode } from './util.ts';
 
 /** A key from a JWKS: a JSON Web Key and the `kid` that names it. */
 export type Jwk = JsonWebKey & { kid?: string };
 
-/** Allowed clock difference with the token's issuer for `exp`, `nbf` and `iat` (RFC 7519 §4.1.4). */
-export const SKEW_SECONDS = 60;
 /** The smallest RSA key accepted (RFC 7518 §3.3: 2048 bits or larger). */
 const MIN_RSA_BITS = 2048;
 
@@ -35,7 +34,7 @@ export function modulusBits(n: string): number {
  * 2. **The key** comes from `keyFor(kid)`. It must be RSA, meant for signing (`use`, if given, is `sig`) and for RS256
  *    (`alg`, if given), and at least {@link MIN_RSA_BITS} bits. It is imported as an RS256 key whatever else it says.
  * 3. **The signature** over `header.payload` is verified before any claim is read.
- * 4. **The time:** `exp` is present and hasn't passed, and `nbf`, if present, has (both with {@link SKEW_SECONDS} of
+ * 4. **The time:** `exp` is present and hasn't passed, and `nbf`, if present, has (both with `SKEW_SECONDS` (`src/config.ts`) of
  *    leeway). The caller checks every other claim.
  *
  * Any malformed token is a null. An error thrown by `keyFor` (the keys couldn't be fetched) is passed on, because

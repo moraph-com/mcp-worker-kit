@@ -28,10 +28,18 @@
  * stops someone at once, roles follow `ADMIN_EMAILS` as it is now, and `GRANT_MAX_DAYS` bounds how long a removal at
  * the provider goes unnoticed, because the provider can't be asked about a person on every tool call.
  */
-import { REQUESTS_PER_NETWORK } from './config.ts';
+import {
+  KEYS_CACHE_SECONDS,
+  KEYS_REFETCH_SECONDS,
+  LOGIN_MINUTES,
+  MAX_STALE_SECONDS,
+  REQUESTS_PER_NETWORK,
+  SESSION_HOURS,
+  SKEW_SECONDS,
+} from './config.ts';
 import type { Env } from './env.ts';
-import { SKEW_SECONDS, verifyRs256, type Jwk } from './jwt.ts';
-import { IdentityUnavailableError, MAX_STALE_SECONDS, type IdentityProvider } from './identity.ts';
+import { verifyRs256, type Jwk } from './jwt.ts';
+import { IdentityUnavailableError, type IdentityProvider } from './identity.ts';
 import { getJson, keySet } from './keyset.ts';
 import { CONNECTIONS_PATH, hasPendingRequest } from './oauth.ts';
 import {
@@ -56,14 +64,6 @@ const STATE_COOKIE = '__Host-kit_oidc_state';
 const SESSION_COOKIE = '__Host-kit_oidc';
 /** Set by sign-out, so the next sign-in asks the provider to sign someone in afresh. */
 const SWITCH_COOKIE = '__Host-kit_oidc_switch';
-/** How long the person has to finish signing in at the provider. */
-const LOGIN_MINUTES = 10;
-/** How long a sign-in lasts for the consent screen. Connections themselves last GRANT_MAX_DAYS. */
-const SESSION_HOURS = 8;
-/** The discovery document is trusted this long, then fetched again. (Key sets: `keyset.ts`.) */
-const CACHE_SECONDS = 600;
-/** The shortest time between fetches when a token names an unknown key or the last fetch failed. */
-const REFETCH_SECONDS = 30;
 
 interface Discovery {
   issuer: string;
@@ -108,11 +108,11 @@ const httpsUrl = (v: unknown): v is string => {
  */
 async function discover(env: Env): Promise<Discovery> {
   const issuer = issuerOf(env);
-  if (discovery?.issuer === issuer && Date.now() - discovery.at < CACHE_SECONDS * 1000) return discovery.doc;
-  // During a provider outage, ask again at most every REFETCH_SECONDS, so anonymous requests can't each cause a fetch.
+  if (discovery?.issuer === issuer && Date.now() - discovery.at < KEYS_CACHE_SECONDS * 1000) return discovery.doc;
+  // During a provider outage, ask again at most every KEYS_REFETCH_SECONDS, so anonymous requests can't each cause a fetch.
   // A cached document may stand in through an outage, but not past MAX_STALE_SECONDS.
   const usable = discovery?.issuer === issuer && Date.now() - discovery.at <= MAX_STALE_SECONDS * 1000;
-  if (Date.now() - discoveryTried < REFETCH_SECONDS * 1000) {
+  if (Date.now() - discoveryTried < KEYS_REFETCH_SECONDS * 1000) {
     if (usable) return discovery!.doc;
     throw new IdentityUnavailableError('OIDC discovery: failed a moment ago');
   }
