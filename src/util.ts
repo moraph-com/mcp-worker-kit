@@ -303,9 +303,13 @@ export const json = (body: unknown, status = 200, extra: Record<string, string> 
 //
 // Checkboxes are sized in `em`. The browser draws them 13px square whatever the font size, so with a 32px default the
 // consent page's "Also allow it to…" box was a speck beside its label, and whether it was ticked was hard to see.
+//
+// A text field is never wider than its column. Its width comes from the font size (about 20 characters), so with a
+// 32px default the development sign-in's Name field was 565px wide on a 320px screen (WCAG 1.4.10). The heading may
+// break a word for the same reason: at 48px "Development" alone is wider than a 320px screen.
 const STYLE = `body{font:100%/1.5 system-ui,sans-serif;margin:0;background:#fafafa;color:#1a1a1a}main{max-width:36rem;margin:3rem auto;padding:0 1rem}
-h1{font-size:1.5rem;line-height:1.25}code{font:0.9em ui-monospace,monospace;background:#eee;padding:0.1em 0.3em;border-radius:3px;overflow-wrap:break-word}
-button,input[type=text]{font:inherit;padding:0.5rem 0.9rem;border-radius:6px;border:1px solid #888}button{background:#1a1a1a;color:#fff;cursor:pointer}
+h1{font-size:1.5rem;line-height:1.25;overflow-wrap:break-word}code{font:0.9em ui-monospace,monospace;background:#eee;padding:0.1em 0.3em;border-radius:3px;overflow-wrap:break-word}
+button,input[type=text]{font:inherit;padding:0.5rem 0.9rem;border-radius:6px;border:1px solid #888}input[type=text]{max-width:100%;box-sizing:border-box}button{background:#1a1a1a;color:#fff;cursor:pointer}
 button.ghost{background:transparent;color:inherit}input[type=checkbox]{width:1.2em;height:1.2em;margin:0 0.2em 0 0;vertical-align:-0.2em}.small{font-size:0.875rem;color:#555}table{border-collapse:collapse}td,th{padding:0.3rem 0.6rem;border-bottom:1px solid #ddd;text-align:left}
 .warn{border-left:4px solid #b45309;padding:0.25rem 0.75rem;background:#fef3c7}a{color:inherit}
 .table{overflow-x:auto;max-width:100%;position:relative}

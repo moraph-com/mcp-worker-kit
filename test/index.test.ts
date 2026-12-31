@@ -92,6 +92,19 @@ describe('basic routes', () => {
     assert.match(rule, /(^|;)height:[\d.]+em(;|$)/);
   });
 
+  it('keeps a text field inside its column, however large the font', async () => {
+    // WCAG 1.4.10 Reflow: a text field is about 20 characters wide, so with a 32px default font the development
+    // sign-in's Name field was 565px wide and the page scrolled sideways on a 320px screen.
+    const html = await (await setup().call('/dev/login?next=/')).text();
+    assert.match(html, /<input type="text" name="name"/);
+    const style = /<style>([^<]*)<\/style>/.exec(html)![1];
+    const rule = /\}input\[type=text\]\{([^}]*)\}/.exec(style)?.[1] ?? '';
+    assert.match(rule, /(^|;)max-width:100%(;|$)/);
+    assert.match(rule, /(^|;)box-sizing:border-box(;|$)/);
+    // The heading's longest word ("Development", 48px at that setting) may break too.
+    assert.match(style, /(^|[}\s])h1\{[^}]*overflow-wrap:break-word[^}]*\}/);
+  });
+
   it('sizes text from the browser’s default font size, so a larger setting makes every page larger', async () => {
     // With `body{font:16px…}` a browser set to a 24px default still showed 16px body text, while the `rem`-sized
     // heading and hints grew to 36px and 21px. No font size in the stylesheet may be in pixels.

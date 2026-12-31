@@ -27,6 +27,17 @@ focus ring and contrast still hold. The defects below were found by measuring th
    Chromium at 320px and 1200px, light and dark, at 16px and 32px. The test checks the style rule, not the rendered
    size; Safari and Firefox were not looked at.
 
+3. **The development sign-in scrolled sideways at a larger font size (reflow).** A text field's width comes from the
+   font size (about 20 characters), so with a 32px default the Name field was 565px wide on a 320px screen, and at
+   48px the heading's word "Development" alone was wider than the screen (WCAG 1.4.10). Text fields now have
+   `max-width:100%` with `box-sizing:border-box`, and the heading may break a word. Test: `test/index.test.ts`,
+   "keeps a text field inside its column, however large the font". Checked in Chromium at 320px with a 32px default,
+   light and dark: the page was 597px wide and is now 320px; the heading then breaks inside "Development", which is
+   untidy but readable. This page is the localhost-only sign-in, but the rule covers any text field a page adds.
+
+Not looked at: a real screen reader (VoiceOver, TalkBack), iOS Safari's Dynamic Type itself (it does not change the
+browser's default font size, and these pages do not use `-apple-system-body`), and Firefox and Safari rendering.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development
