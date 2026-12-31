@@ -2,7 +2,8 @@
  * @file What this server calls itself, what people can allow an assistant to do, and how long everything lasts.
  * Change these first when you adopt the kit.
  *
- * Every lifetime and limit lives here, so a security reviewer can see all of them in one place. The defaults follow
+ * Every lifetime, time limit and rate limit lives here, sign-in's included, so a security reviewer can see all of them
+ * in one place. Size limits on bodies and fields stay beside the code that reads them. The defaults follow
  * the OAuth 2.0 Security BCP (RFC 9700): short-lived access tokens, rotating refresh tokens, single-use codes valid
  * for minutes, and a hard cap on how long a connection lasts without the person signing in again.
  */
@@ -102,3 +103,45 @@ export const REQUESTS_PER_NETWORK = 60;
 export const AUDIT_DAYS = 395;
 /** Registered clients that have no connection are removed after this many days. */
 export const UNUSED_CLIENT_DAYS = 30;
+
+// ---------------------------------------------------------------- sign-in (`src/identity.ts`, `src/oidc.ts`)
+/** How long the person has to finish signing in at an OpenID Connect provider (`src/oidc.ts`). */
+export const LOGIN_MINUTES = 10;
+/**
+ * How long an OpenID Connect sign-in lasts for the consent screen (`src/oidc.ts`). Connections themselves last
+ * `GRANT_MAX_DAYS`.
+ */
+export const SESSION_HOURS = 8;
+/** How long a development sign-in lasts (`devProvider`, `wrangler dev` on localhost only). */
+export const DEV_HOURS = 12;
+/**
+ * How long the Cloudflare Access key set and the OpenID Connect discovery document and key set are trusted before
+ * they are fetched again.
+ */
+export const KEYS_CACHE_SECONDS = 600;
+/**
+ * The shortest time between fetches of a key set or discovery document when a token names an unknown `kid` or the
+ * last fetch failed. Providers rotate their keys, so an unknown `kid` is worth one refetch. Without this throttle,
+ * though, a stream of tokens with random `kid`s, or a provider outage, would turn every sign-in attempt into an
+ * outbound request.
+ */
+export const KEYS_REFETCH_SECONDS = 30;
+/** The oldest a cached key set or discovery document may be and still be used while refetches fail. */
+export const MAX_STALE_SECONDS = 86_400;
+/**
+ * Allowed clock difference with the identity provider when checking `exp`, `nbf` and `iat` (RFC 7519 §4.1.4), for
+ * Cloudflare Access and OpenID Connect alike.
+ */
+export const SKEW_SECONDS = 60;
+/**
+ * How long to wait for an outbound fetch: the Access key set, OpenID Connect discovery, keys and token responses, and
+ * Client ID Metadata Documents. A hung fetch would otherwise hold the request open.
+ */
+export const FETCH_TIMEOUT_MS = 5000;
+
+// ---------------------------------------------------------------- Client ID Metadata Documents (`src/clientmeta.ts`)
+/** Cache bounds for a fetched document. At least a minute, so a burst of requests fetches it once; at most a day. */
+export const METADATA_MIN_CACHE_SECONDS = 60;
+export const METADATA_MAX_CACHE_SECONDS = 86_400;
+/** Used when the response says nothing about caching. */
+export const METADATA_DEFAULT_CACHE_SECONDS = 3600;

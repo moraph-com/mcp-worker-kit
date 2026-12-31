@@ -78,7 +78,7 @@ src/tools/           Tool type, argument checking, example tools and the tool li
 src/prompts/         Prompt type, example prompts and the prompt list
 src/resources/       Resource and template types, example resources and the resource lists
 migrations/          D1 schema (0001_init.sql, then 0002_...), with what each column is for
-scripts/             smoke.ts (`npm run smoke`), and sdk-check.ts, sdk-oauth-check.ts and test-workerd.ts (`npm run test:workerd`)
+scripts/             smoke.ts (`npm run smoke`), unused-exports.ts (`npm run lint`), and sdk-check.ts, sdk-oauth-check.ts and test-workerd.ts (`npm run test:workerd`)
 test/                node:test suites for OAuth, MCP, identity and validation, plus the in-memory D1 stand-in
 .github/             CI workflow, Dependabot config, issue forms and PR template
 wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate limiter
@@ -95,7 +95,7 @@ wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate
 | `src/tools/`               | Tool type, argument and result checks (`validate.ts`, `formats.ts`), examples, the list  |
 | `src/prompts/`             | Prompt type, example prompts, the prompt list                                            |
 | `src/resources/`           | Resource and template types, URI template matching, example resources, the lists         |
-| `src/config.ts`            | Server name, scopes, instructions sent to assistants, every lifetime and limit           |
+| `src/config.ts`            | Server name, scopes, instructions, every lifetime, time limit and rate limit             |
 | `src/icons.ts`             | The icon type, and the startup check that each icon is safe to send                      |
 | `src/util.ts`              | Hashing, the byte-capped body reader, per-network keys, JSON and strict-CSP HTML helpers |
 | `migrations/0001_init.sql` | Tables, with what each column is for                                                     |
@@ -157,14 +157,14 @@ says. Never set it anywhere else.
 | `IP_SALT`                              | `wrangler secret put`            | Salt for the per-network keys stored with registrations and sign-in attempts      |
 | `RATE_LIMITER`                         | `ratelimits` in `wrangler.jsonc` | Optional rate limit: anonymous endpoints per network, `/mcp` per connection       |
 | `DEV_LOGIN`                            | `.dev.vars` only                 | `1` turns on the development sign-in, on localhost only                           |
-| Lifetimes, limits, scopes, server name | `src/config.ts`                  | Access token 1 h, refresh 30 days, connection 30 days max, audit 13 months, …     |
+| Lifetimes, limits, scopes, server name | `src/config.ts`                  | Access token 1 h, connection 30 days max, sign-in 8 h, clock skew 60 s, …         |
 
 ### Tests and checks
 
 ```sh
 npm test               # node:test against an in-memory D1 stand-in (node:sqlite); Node 22.18+ runs the TypeScript directly
 npm run typecheck
-npm run lint           # ESLint with type-aware typescript-eslint rules
+npm run lint           # ESLint with type-aware typescript-eslint rules, then the unused-export check
 npm run format         # Prettier, rewrites files (format:check only checks)
 npm run check          # typecheck, lint, format check and tests: what CI runs, less the bundle step and test:workerd
 npm run test:workerd   # smoke check + the official MCP SDK client, against the Worker in Cloudflare's runtime

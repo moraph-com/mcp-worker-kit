@@ -25,10 +25,17 @@ let lastSignal: AbortSignal | null | undefined;
 let lastRedirect: RequestInit['redirect'];
 /** When set, the JWKS endpoint answers with this instead of the key set. */
 let respond: (() => Response) | null = null;
+/** More keys served beside k1, for tests of keys that must be refused. */
+let extraKeys: JsonWebKey[] = [];
 
-async function sign(claims: Record<string, unknown>, kid = 'k1', key = keys.privateKey) {
+async function sign(
+  claims: Record<string, unknown>,
+  kid = 'k1',
+  key = keys.privateKey,
+  header: Record<string, unknown> = {},
+) {
   const enc = (o: unknown) => b64url(new TextEncoder().encode(JSON.stringify(o)));
-  const head = `${enc({ alg: 'RS256', kid, typ: 'JWT' })}.${enc(claims)}`;
+  const head = `${enc({ alg: 'RS256', kid, typ: 'JWT', ...header })}.${enc(claims)}`;
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, new TextEncoder().encode(head));
   return `${head}.${b64url(sig)}`;
 }
@@ -58,7 +65,7 @@ describe('Cloudflare Access sign-in', () => {
       assert.equal(String(input), `https://${TEAM}/cdn-cgi/access/certs`);
       if (respond) return respond();
       if (down) return new Response('unavailable', { status: 503 });
-      return new Response(JSON.stringify({ keys: [{ ...jwk, kid: 'k1' }] }));
+      return new Response(JSON.stringify({ keys: [{ ...jwk, kid: 'k1' }, ...extraKeys] }));
     }) as typeof fetch;
   });
   after(() => {
@@ -69,6 +76,7 @@ describe('Cloudflare Access sign-in', () => {
     fetches = 0;
     down = false;
     respond = null;
+    extraKeys = [];
   });
 
   it('accepts a valid token and caches the keys', async () => {
@@ -144,6 +152,30 @@ describe('Cloudflare Access sign-in', () => {
       ['sign', 'verify'],
     )) as CryptoKeyPair;
     assert.equal(await verifyAccessJwt(await sign(good(), 'k1', other.privateKey), env), null);
+  });
+
+  // The same checks as OpenID Connect sign-in (one shared checker, src/jwt.ts).
+  it('Access refuses a token with a crit header', async () => {
+    assert.ok(await verifyAccessJwt(await sign(good()), env), 'the same token without crit is accepted');
+    assert.equal(await verifyAccessJwt(await sign(good(), 'k1', keys.privateKey, { crit: ['exp'] }), env), null);
+  });
+
+  it('Access refuses a key under 2048 bits', async () => {
+    const small = (await crypto.subtle.generateKey(
+      { name: 'RSASSA-PKCS1-v1_5', modulusLength: 1024, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' },
+      true,
+      ['sign', 'verify'],
+    )) as CryptoKeyPair;
+    extraKeys = [
+      { ...((await crypto.subtle.exportKey('jwk', small.publicKey)) as JsonWebKey), kid: 'small' } as JsonWebKey,
+    ];
+    assert.equal(await verifyAccessJwt(await sign(good(), 'small', small.privateKey), env), null);
+  });
+
+  it('Access refuses a key meant for encryption or for another algorithm', async () => {
+    extraKeys = [{ ...jwk, kid: 'enc', use: 'enc' } as JsonWebKey, { ...jwk, kid: 'ps', alg: 'PS256' } as JsonWebKey];
+    assert.equal(await verifyAccessJwt(await sign(good(), 'enc'), env), null);
+    assert.equal(await verifyAccessJwt(await sign(good(), 'ps'), env), null);
   });
 
   // Random kids must not turn every sign-in attempt into an outbound request.

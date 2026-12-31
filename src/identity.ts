@@ -21,11 +21,12 @@
  * For a sign-in that isn't OpenID Connect (your app's own session cookie, say), implement `IdentityProvider` and return
  * it from {@link providerFor}. The README section "Plugging in your sign-in" shows how.
  */
+import { DEV_HOURS } from './config.ts';
 import type { Env } from './env.ts';
-import { keySet, type Jwk } from './keyset.ts';
+import { verifyRs256, type Jwk } from './jwt.ts';
+import { keySet } from './keyset.ts';
 import { oidcConfigured, oidcProvider } from './oidc.ts';
 import {
-  b64urlDecode,
   clean,
   esc,
   one,
@@ -95,7 +96,7 @@ export function providerFor(env: Env): IdentityProvider {
 }
 
 /** No sign-in configured: nobody can approve a connection, so only `/public` is useful. */
-export const noProvider: IdentityProvider = {
+const noProvider: IdentityProvider = {
   name: 'none',
   currentUser: async () => null,
   loginUrl: () => null,
@@ -131,10 +132,6 @@ export async function resolveUser(id: string, env: Env, idp: IdentityProvider): 
 // ---------------------------------------------------------------- Cloudflare Access
 /** The team's signing keys, cached per isolate, with the same limits and throttle as OpenID Connect's. */
 const accessKeys = keySet('Access JWKS');
-/** The oldest a cached key set (or OpenID Connect discovery document) may be and still be used while refetches fail. */
-export const MAX_STALE_SECONDS = 86_400;
-/** Allowed clock difference between Access and this Worker when checking `exp` and `nbf` (RFC 7519 §4.1.4). */
-const SKEW_SECONDS = 60;
 
 /**
  * The JWK with this `kid` from the team's JWKS (`https://<team>/cdn-cgi/access/certs`), fetched through the shared
@@ -158,25 +155,17 @@ export class IdentityUnavailableError extends Error {
 /** For tests: forget the cached keys and the refetch throttle. */
 export const resetAccessKeys = (): void => accessKeys.reset();
 
-const decodeJson = (part: string): unknown => JSON.parse(new TextDecoder().decode(b64urlDecode(part)));
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-
 /**
  * Verifies a Cloudflare Access JWT and returns its claims, or null if it isn't valid for this application.
  *
- * Checks, in order:
+ * The header, key, signature, `exp` and `nbf` are checked by {@link verifyRs256}, the same check OpenID Connect
+ * sign-in uses: RS256 only (no `none`, no HS256 with the public key, no `crit`), the key chosen by `kid` from the
+ * team's JWKS and refused unless it is an RSA signing key of at least 2048 bits, and the signature verified before any
+ * claim is trusted. Then the Access claims: `aud` contains `ACCESS_AUD` (this Access application, not another app of
+ * the same team), `iss` is the team domain, and `sub` is present.
  *
- * 1. **The algorithm is pinned to RS256.** `alg` comes from the token and the attacker controls the token, so the
- *    verifier never lets it choose: `none`, and HS256 signed with the public key (algorithm confusion, RFC 8725
- *    §2.1 and §3.1), are both refused.
- * 2. **The key** is chosen by `kid` from the team's JWKS and imported as an RS256 key, whatever the JWK itself says.
- * 3. **The signature** over `header.payload` is verified before any claim is trusted.
- * 4. **The claims:** `aud` contains `ACCESS_AUD` (this Access application, not another app of the same team), `iss`
- *    is the team domain, `exp` hasn't passed and `nbf` has (both with {@link SKEW_SECONDS} of leeway), and `sub` is
- *    present.
- *
- * Never throws. Every failure, including network errors fetching the keys, is a null.
- *
+ * @throws {IdentityUnavailableError} When the keys can't be fetched and none are cached (f033125f). Every other
+ *   failure is a null.
  * @param now - Milliseconds since the epoch. Overridable for tests.
  */
 export async function verifyAccessJwt(
@@ -187,41 +176,18 @@ export async function verifyAccessJwt(
   const domain = String(env.ACCESS_TEAM_DOMAIN || '')
     .replace(/^https:\/\//, '')
     .replace(/\/+$/, '');
-  const parts = token.split('.');
-  if (!domain || !env.ACCESS_AUD || parts.length !== 3) return null;
-  try {
-    const header = decodeJson(parts[0]);
-    if (!isRecord(header) || header.alg !== 'RS256' || typeof header.kid !== 'string') return null;
-    const jwk = await accessKey(domain, header.kid);
-    if (!jwk || jwk.kty !== 'RSA') return null;
-    const key = await crypto.subtle.importKey(
-      'jwk',
-      { kty: 'RSA', n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
-      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-      false,
-      ['verify'],
-    );
-    const ok = await crypto.subtle.verify(
-      'RSASSA-PKCS1-v1_5',
-      key,
-      b64urlDecode(parts[2]),
-      new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
-    );
-    if (!ok) return null;
-    const claims = decodeJson(parts[1]);
-    if (!isRecord(claims)) return null;
-    const aud: unknown[] = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-    const t = Math.floor(now / 1000);
-    if (!aud.includes(env.ACCESS_AUD)) return null;
-    if (claims.iss !== `https://${domain}`) return null;
-    if (typeof claims.exp !== 'number' || claims.exp < t - SKEW_SECONDS) return null;
-    if (typeof claims.nbf === 'number' && claims.nbf > t + SKEW_SECONDS) return null;
-    if (typeof claims.sub !== 'string' || !claims.sub) return null;
-    return claims;
-  } catch (e) {
-    if (e instanceof IdentityUnavailableError) throw e; // (couldn't check is not invalid: f033125f)
-    return null;
-  }
+  if (!domain || !env.ACCESS_AUD) return null;
+  const claims = await verifyRs256(
+    token,
+    (kid) => (kid === undefined ? Promise.resolve(null) : accessKey(domain, kid)),
+    now,
+  );
+  if (!claims) return null;
+  const aud: unknown[] = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (!aud.includes(env.ACCESS_AUD)) return null;
+  if (claims.iss !== `https://${domain}`) return null;
+  if (typeof claims.sub !== 'string' || !claims.sub) return null;
+  return claims;
 }
 
 /** Roles under Access: `admin` if the email is in `ADMIN_EMAILS` (case-insensitive), otherwise none. */
@@ -270,7 +236,6 @@ export const accessProvider: IdentityProvider = {
 // ---------------------------------------------------------------- development sign-in
 /** `__Host-`: Secure, Path=/ and no Domain, so another subdomain can't plant or read it (RFC 6265bis §4.1.3.2). */
 const DEV_COOKIE = '__Host-kit_dev';
-const DEV_HOURS = 12;
 const MAX_FORM = 4 * 1024;
 const devOn = (env: Env, url: URL) => env.DEV_LOGIN === '1' && ['localhost', '127.0.0.1'].includes(url.hostname);
 const clearDevCookie = `${DEV_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
@@ -280,7 +245,7 @@ const clearDevCookie = `${DEV_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; Sam
  * on localhost. Sessions are stored hashed in `dev_sessions` (`users.disabled_at` still applies), which keeps the
  * code path the same as a real provider's.
  */
-export const devProvider: IdentityProvider = {
+const devProvider: IdentityProvider = {
   name: 'dev',
   async currentUser(request, env, url) {
     if (!devOn(env, url)) return null;
