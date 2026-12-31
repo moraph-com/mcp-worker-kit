@@ -30,8 +30,9 @@
  */
 import { REQUESTS_PER_NETWORK } from './config.ts';
 import type { Env } from './env.ts';
-import { isRecord, SKEW_SECONDS, verifyRs256, type Jwk } from './jwt.ts';
+import { SKEW_SECONDS, verifyRs256, type Jwk } from './jwt.ts';
 import { IdentityUnavailableError, MAX_STALE_SECONDS, type IdentityProvider } from './identity.ts';
+import { getJson, keySet } from './keyset.ts';
 import { CONNECTIONS_PATH, hasPendingRequest } from './oauth.ts';
 import {
   adminRoles,
@@ -46,7 +47,6 @@ import {
   parseCookies,
   q,
   randomId,
-  readBody,
   safeNext,
   sha256,
   sqlTime,
@@ -60,13 +60,10 @@ const SWITCH_COOKIE = '__Host-kit_oidc_switch';
 const LOGIN_MINUTES = 10;
 /** How long a sign-in lasts for the consent screen. Connections themselves last GRANT_MAX_DAYS. */
 const SESSION_HOURS = 8;
-const FETCH_TIMEOUT_MS = 5000;
-/** Discovery and key sets are trusted this long, then fetched again. */
+/** The discovery document is trusted this long, then fetched again. (Key sets: `keyset.ts`.) */
 const CACHE_SECONDS = 600;
 /** The shortest time between fetches when a token names an unknown key or the last fetch failed. */
 const REFETCH_SECONDS = 30;
-/** Discovery documents, key sets and token responses are a few KB. */
-const MAX_RESPONSE = 64 * 1024;
 
 interface Discovery {
   issuer: string;
@@ -77,15 +74,13 @@ interface Discovery {
 
 let discovery: { issuer: string; at: number; doc: Discovery } | null = null;
 let discoveryTried = 0;
-let keys: { uri: string; at: number; keys: Jwk[] } | null = null;
-let keysTried = 0;
+const oidcKeys = keySet('OIDC keys');
 
 /** For tests: forget cached discovery and keys. */
 export const resetOidcCache = (): void => {
   discovery = null;
   discoveryTried = 0;
-  keys = null;
-  keysTried = 0;
+  oidcKeys.reset();
 };
 
 const trimSlashes = (s: string): string => {
@@ -104,17 +99,6 @@ const httpsUrl = (v: unknown): v is string => {
     return false;
   }
 };
-
-/** GET a JSON object with a time limit and a size limit. */
-async function getJson(url: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
-  const res = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  const text = await readBody(res, MAX_RESPONSE);
-  if (text === null) throw new Error(`${new URL(url).pathname}: response over ${MAX_RESPONSE} bytes`);
-  if (!res.ok) throw new Error(`${new URL(url).pathname}: HTTP ${res.status}`);
-  const body: unknown = JSON.parse(text);
-  if (!isRecord(body)) throw new Error(`${new URL(url).pathname}: not a JSON object`);
-  return body;
-}
 
 /**
  * The provider's discovery document, cached. Its `issuer` must equal the configured issuer exactly, and every endpoint
@@ -149,27 +133,10 @@ async function discover(env: Env): Promise<Discovery> {
   }
 }
 
-/** The JWK with this `kid`, fetching or refetching the key set as the cache and throttle allow. */
+/** The JWK with this `kid`, from the shared key-set cache (the same limits and throttle as Cloudflare Access). */
 async function signingKey(jwksUri: string, kid: string | undefined): Promise<Jwk | null> {
-  const now = Date.now();
-  const cached = keys?.uri === jwksUri ? keys : null;
-  const stale = !cached || now - cached.at >= CACHE_SECONDS * 1000;
-  const unknownKid = !!cached && !cached.keys.some((k) => k.kid === kid);
-  if ((stale || unknownKid) && now - keysTried >= REFETCH_SECONDS * 1000) {
-    keysTried = now;
-    try {
-      const body = await getJson(jwksUri);
-      keys = { uri: jwksUri, at: Date.now(), keys: Array.isArray(body.keys) ? (body.keys as Jwk[]) : [] };
-    } catch (e) {
-      console.error(JSON.stringify({ msg: 'OIDC key set fetch failed', err: String(e) }));
-      if (!cached) throw new IdentityUnavailableError(`OIDC keys: ${String(e)}`);
-    }
-  }
-  if (keys?.uri !== jwksUri) throw new IdentityUnavailableError('OIDC keys: none fetched yet');
-  // As for Access: stale keys carry sign-in through an outage, but a revoked key mustn't work for as long as it lasts.
-  if (Date.now() - keys.at > MAX_STALE_SECONDS * 1000)
-    throw new IdentityUnavailableError('OIDC keys: cached keys too old and a refetch failed');
-  const rsa = keys.keys.filter((k) => k.kty === 'RSA' && (k.use === undefined || k.use === 'sig'));
+  const keys = await oidcKeys.keys(jwksUri, kid);
+  const rsa = keys.filter((k) => k.kty === 'RSA' && (k.use === undefined || k.use === 'sig'));
   // A key set with a single signing key may leave out kid; otherwise kid must match.
   return (kid ? rsa.find((k) => k.kid === kid) : rsa.length === 1 ? rsa[0] : undefined) ?? null;
 }

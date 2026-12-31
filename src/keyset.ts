@@ -1,0 +1,100 @@
+/**
+ * @file Fetching JSON from an identity provider, and the cached, throttled key set both sign-in providers check
+ * tokens with: Cloudflare Access (`identity.ts`) and OpenID Connect (`oidc.ts`). One copy, so a limit added for one
+ * provider can't be missing from the other.
+ */
+import { IdentityUnavailableError, MAX_STALE_SECONDS } from './identity.ts';
+import { isRecord, type Jwk } from './jwt.ts';
+import { readBody } from './util.ts';
+
+/** How long to wait for a provider before giving up. A hung fetch would otherwise hold the sign-in request open. */
+const FETCH_TIMEOUT_MS = 5000;
+/** Discovery documents, key sets and token responses are a few KB. */
+const MAX_RESPONSE = 64 * 1024;
+/** How long fetched keys are trusted before they are fetched again. */
+const CACHE_SECONDS = 600;
+/**
+ * The shortest time between fetches when a token names an unknown `kid` or the last fetch failed. Providers rotate
+ * their keys, so an unknown `kid` is worth one refetch. Without this throttle, though, a stream of tokens with random
+ * `kid`s, or a provider outage, would turn every sign-in attempt into an outbound request.
+ */
+const REFETCH_SECONDS = 30;
+
+/**
+ * GET (or `init`) a JSON object with a time limit and a size limit, never following a redirect: a redirect is refused
+ * as an error, so a hijacked or misconfigured endpoint can't send the request somewhere else.
+ */
+export async function getJson(url: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
+  const path = new URL(url).pathname;
+  const res = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
+  const text = await readBody(res, MAX_RESPONSE);
+  if (text === null) throw new Error(`${path}: response over ${MAX_RESPONSE} bytes`);
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  const body: unknown = JSON.parse(text);
+  if (!isRecord(body)) throw new Error(`${path}: not a JSON object`);
+  return body;
+}
+
+/** A per-isolate cache of one provider's key set. */
+interface KeySet {
+  /**
+   * The cached keys for `uri`, fetching or refetching as the cache and throttle allow: when they are older than the
+   * cache time, or don't include `kid`, at most every 30 seconds.
+   *
+   * @throws {IdentityUnavailableError} If there are no keys to check with: the fetch failed with none cached, the
+   *   throttle holds the next try, or the cached keys are over a day old and a refetch failed.
+   */
+  keys(uri: string, kid: string | undefined): Promise<Jwk[]>;
+  /** For tests: forget the cached keys and the refetch throttle. */
+  reset(): void;
+}
+
+/**
+ * A key-set cache. `label` names the provider in logs and errors (`Access JWKS`, `OIDC keys`).
+ */
+export function keySet(label: string): KeySet {
+  /** `at` is the time of the last successful fetch. */
+  let cache: { uri: string; at: number; keys: Jwk[] } | null = null;
+  /** The time of the last fetch attempt, successful or not. Used to throttle refetches. */
+  let tried = 0;
+  return {
+    async keys(uri, kid) {
+      const now = Date.now();
+      const cached = cache?.uri === uri ? cache : null;
+      const stale = !cached || now - cached.at >= CACHE_SECONDS * 1000;
+      const unknownKid = !!cached && !cached.keys.some((k) => k.kid === kid);
+      if ((stale || unknownKid) && now - tried >= REFETCH_SECONDS * 1000) {
+        tried = now;
+        try {
+          const body = await getJson(uri);
+          cache = { uri, at: Date.now(), keys: Array.isArray(body.keys) ? (body.keys as Jwk[]) : [] };
+        } catch (e) {
+          // Keep using stale keys through a short outage rather than locking everyone out. Keys are only replaced by a
+          // successful fetch, so a failure can't remove a key that has been revoked.
+          if (!cached) {
+            console.error(
+              JSON.stringify({
+                msg: `${label} fetch failed; no cached keys, so sign-in cannot be checked`,
+                err: String(e),
+              }),
+            );
+            throw new IdentityUnavailableError(`${label}: ${String(e)}`);
+          }
+          console.error(JSON.stringify({ msg: `${label} refetch failed; using cached keys`, err: String(e) }));
+        }
+      }
+      // (f033125f) No keys at all (a fresh isolate during an outage, inside the refetch throttle after a failed fetch):
+      // the token can't be checked either way, which is not the same as a token that fails the check.
+      if (cache?.uri !== uri) throw new IdentityUnavailableError(`${label}: no keys fetched yet`);
+      // Cached keys carry sign-in through a short outage, but not forever: a key the provider has revoked would
+      // otherwise keep working for as long as the outage lasts. Past MAX_STALE_SECONDS, sign-in waits for fresh keys.
+      if (Date.now() - cache.at > MAX_STALE_SECONDS * 1000)
+        throw new IdentityUnavailableError(`${label}: cached keys too old and a refetch failed`);
+      return cache.keys;
+    },
+    reset() {
+      cache = null;
+      tried = 0;
+    },
+  };
+}

@@ -23,6 +23,7 @@
  */
 import type { Env } from './env.ts';
 import { verifyRs256, type Jwk } from './jwt.ts';
+import { keySet } from './keyset.ts';
 import { oidcConfigured, oidcProvider } from './oidc.ts';
 import {
   adminRoles,
@@ -130,67 +131,20 @@ export async function resolveUser(id: string, env: Env, idp: IdentityProvider): 
 }
 
 // ---------------------------------------------------------------- Cloudflare Access
-/** The team's signing keys, cached per isolate. `at` is the time of the last successful fetch. */
-let jwksCache: { domain: string; at: number; keys: Jwk[] } | null = null;
-/** The time of the last fetch attempt, successful or not. Used to throttle refetches. */
-let jwksTried = 0;
-/** How long fetched keys are trusted before they are fetched again. */
-const JWKS_SECONDS = 600;
-/**
- * The shortest time between fetches when a token names an unknown `kid` or the last fetch failed. Access rotates its
- * keys, so an unknown `kid` is worth one refetch. Without this throttle, though, a stream of tokens with random `kid`s,
- * or an Access outage, would turn every sign-in attempt into an outbound request.
- */
-const JWKS_REFETCH_SECONDS = 30;
+/** The team's signing keys, cached per isolate, with the same limits and throttle as OpenID Connect's. */
+const accessKeys = keySet('Access JWKS');
 /** The oldest a cached key set (or OpenID Connect discovery document) may be and still be used while refetches fail. */
 export const MAX_STALE_SECONDS = 86_400;
-/** How long to wait for the JWKS before giving up. A hung fetch would otherwise hold the sign-in request open. */
-const JWKS_TIMEOUT_MS = 5000;
 
 /**
- * The JWK with this `kid` from the team's JWKS (`https://<team>/cdn-cgi/access/certs`), fetching or refetching as the
- * cache and throttle allow.
+ * The JWK with this `kid` from the team's JWKS (`https://<team>/cdn-cgi/access/certs`), fetched through the shared
+ * key-set cache: at most 64 KB, no redirects, a time limit, and a refetch at most every 30 seconds.
  *
- * @throws {IdentityUnavailableError} If there are no keys for the team to check with: the fetch failed with none cached,
- *   or failed a moment ago and the refetch throttle holds the next try. `verifyAccessJwt` lets it through.
+ * @throws {IdentityUnavailableError} If there are no keys for the team to check with. `verifyAccessJwt` lets it through.
  */
 async function accessKey(domain: string, kid: string): Promise<Jwk | null> {
-  const now = Date.now();
-  const cached = jwksCache && jwksCache.domain === domain ? jwksCache : null;
-  const stale = !cached || now - cached.at >= JWKS_SECONDS * 1000;
-  const unknownKid = !!cached && !cached.keys.some((k) => k.kid === kid);
-  if ((stale || unknownKid) && now - jwksTried >= JWKS_REFETCH_SECONDS * 1000) {
-    jwksTried = now;
-    try {
-      const res = await fetch(`https://${domain}/cdn-cgi/access/certs`, {
-        signal: AbortSignal.timeout(JWKS_TIMEOUT_MS),
-      });
-      if (!res.ok) throw new Error(`Access JWKS: HTTP ${res.status}`);
-      const body = await res.json<{ keys?: Jwk[] }>();
-      jwksCache = { domain, at: Date.now(), keys: Array.isArray(body.keys) ? body.keys : [] };
-    } catch (e) {
-      // Keep using stale keys through a short outage rather than locking everyone out. Keys are only replaced by a
-      // successful fetch, so a failure can't remove a key that has been revoked.
-      if (!cached) {
-        console.error(
-          JSON.stringify({
-            msg: 'Access JWKS fetch failed; no cached keys, so sign-in cannot be checked',
-            err: String(e),
-          }),
-        );
-        throw new IdentityUnavailableError(`Access JWKS: ${String(e)}`);
-      }
-      console.error(JSON.stringify({ msg: 'Access JWKS refetch failed; using cached keys', err: String(e) }));
-    }
-  }
-  // (f033125f) No keys at all for this team (a fresh isolate during an Access outage, inside the refetch throttle after
-  // a failed fetch): the token can't be checked either way, which is not the same as a token that fails the check.
-  if (jwksCache?.domain !== domain) throw new IdentityUnavailableError('Access JWKS: no keys fetched yet');
-  // Cached keys carry sign-in through a short outage, but not forever: a key Access has revoked would otherwise keep
-  // working for as long as the outage lasts. Past MAX_STALE_SECONDS, sign-in waits for a fresh key set instead.
-  if (Date.now() - jwksCache.at > MAX_STALE_SECONDS * 1000)
-    throw new IdentityUnavailableError('Access JWKS: cached keys too old and a refetch failed');
-  return jwksCache.keys.find((k) => k.kid === kid) ?? null;
+  const keys = await accessKeys.keys(`https://${domain}/cdn-cgi/access/certs`, kid);
+  return keys.find((k) => k.kid === kid) ?? null;
 }
 
 /**
@@ -202,10 +156,7 @@ export class IdentityUnavailableError extends Error {
 }
 
 /** For tests: forget the cached keys and the refetch throttle. */
-export const resetAccessKeys = (): void => {
-  jwksCache = null;
-  jwksTried = 0;
-};
+export const resetAccessKeys = (): void => accessKeys.reset();
 
 /**
  * Verifies a Cloudflare Access JWT and returns its claims, or null if it isn't valid for this application.
