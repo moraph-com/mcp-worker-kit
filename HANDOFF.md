@@ -49,6 +49,12 @@ The defects below were found otherwise.
    an Access token, and nothing from the token". The signature, key and expiry checks are still reported as one
    reason, because `verifyRs256` in `src/jwt.ts` is shared with OpenID Connect and answers only yes or no.
 
+3. **One junk entry in a provider's key set broke every sign-in.** If the Cloudflare Access or OpenID Connect key set
+   held anything but objects in `keys` (a `null`, a number), the next lookup threw a TypeError, and every sign-in got
+   the generic "Something went wrong" page although the real keys were there. Entries that aren't objects are now
+   skipped when the key set is fetched (`src/keyset.ts`), for both providers. Test: `test/identity.test.ts`, "Access
+   skips key set entries that are not objects".
+
 Not fixed, and already failing on the default branch before this work: `npm run lint` stops at
 `scripts/unused-exports.ts`, which flags `MIN_RSA_BITS` and `decodeJson` in `src/jwt.ts` (exported, used only in
 that file). ESLint itself passes. Drop the two `export` keywords to make `npm run check` pass again.
