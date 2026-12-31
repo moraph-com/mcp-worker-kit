@@ -611,17 +611,41 @@ export async function hasPendingRequest(request: Request, env: Env): Promise<boo
   ));
 }
 
+/**
+ * The authorization request `id`, if it is live and was started in this browser, with its client (null if the client's
+ * registration has since been removed), read in one query.
+ */
 async function ownRequest(request: Request, env: Env, id: string | null) {
   if (!id || !/^[0-9a-f]{32}$/.test(id)) return null;
   const cookie = parseCookies(request)[REQ_COOKIE];
   if (!cookie) return null;
-  const r = await one<{ id: string; browser_hash: string; client_id: string; params: string }>(
-    env,
-    'SELECT id, browser_hash, client_id, params FROM oauth_requests WHERE id = ? AND expires_at > ?',
-    id,
-    sqlTime(Date.now()),
-  );
-  return r && r.browser_hash === (await sha256(cookie)) ? r : null;
+  const [r, browserHash] = await Promise.all([
+    one<{
+      id: string;
+      browser_hash: string;
+      client_id: string;
+      params: string;
+      c_id: string | null;
+      c_name: string | null;
+      c_redirect_uris: string | null;
+      c_secret_hash: string | null;
+    }>(
+      env,
+      `SELECT r.id, r.browser_hash, r.client_id, r.params,
+              c.id AS c_id, c.name AS c_name, c.redirect_uris AS c_redirect_uris, c.secret_hash AS c_secret_hash
+       FROM oauth_requests r LEFT JOIN oauth_clients c ON c.id = r.client_id
+       WHERE r.id = ? AND r.expires_at > ?`,
+      id,
+      sqlTime(Date.now()),
+    ),
+    sha256(cookie),
+  ]);
+  if (!r || r.browser_hash !== browserHash) return null;
+  const client: Client | null =
+    r.c_id === null
+      ? null
+      : { id: r.c_id, name: r.c_name ?? '', redirect_uris: r.c_redirect_uris ?? '[]', secret_hash: r.c_secret_hash };
+  return { id: r.id, client_id: r.client_id, params: r.params, client };
 }
 
 /** The page where a signed-in person sees their connections and ends any of them. */
@@ -657,8 +681,13 @@ export async function connectionsPage(request: Request, env: Env, url: URL, idp:
       401,
     );
   }
-  if (await one(env, 'SELECT 1 FROM users WHERE id = ? AND disabled_at IS NOT NULL', user.id))
-    return problem('Your account can’t use this server.', 403);
+  // Showing the page, the list is read with the check that the person isn't disabled: one round trip, not two. It is
+  // only shown if they aren't. After a disconnect it is read afterwards (below), so it no longer has that connection.
+  const [disabled, listed] = await Promise.all([
+    one(env, 'SELECT 1 FROM users WHERE id = ? AND disabled_at IS NOT NULL', user.id),
+    request.method === 'GET' ? liveConnections(env, user.id) : null,
+  ]);
+  if (disabled) return problem('Your account can’t use this server.', 403);
 
   // After a disconnect the page shows the result directly (no redirect with a ?result in the address, which anyone
   // could link to). Reloading sends the form again, which only finds the connection already ended.
@@ -687,7 +716,7 @@ export async function connectionsPage(request: Request, env: Env, url: URL, idp:
     title = `${own ? 'Disconnected' : 'Already ended'} – Your connections`;
   }
 
-  const list = await liveConnections(env, user.id);
+  const list = listed ?? (await liveConnections(env, user.id));
   const when = (t: string | null) => (t ? `${esc(t.slice(0, 16))} UTC` : 'not yet');
   const rows = list
     .map(
@@ -722,17 +751,25 @@ ${notice}${
  */
 export async function continueAuth(request: Request, env: Env, url: URL, idp: IdentityProvider): Promise<Response> {
   const id = url.searchParams.get('req');
-  const r = await ownRequest(request, env, id);
+  // The request (with its client) and the sign-in are checked at the same time, since neither depends on the other:
+  // one D1 round trip where there were three. The sign-in's answer is only used once the request is known to be good.
+  const [r, signIn] = await Promise.all([
+    ownRequest(request, env, id),
+    idp.currentUser(request, env, url).then(
+      (user) => ({ user }),
+      (error: unknown) => ({ error }),
+    ),
+  ]);
   if (!r) return errorPage('This connection request has expired or was started in another browser.');
-  const client = await clientBy(env, r.client_id);
+  const client = r.client;
   if (!client)
     return errorPage('The assistant’s registration has been removed. Go back to your assistant and connect again.');
   const p = JSON.parse(r.params) as Pending;
   const next = `/oauth/continue?req=${r.id}`;
   let user: User | null;
-  try {
-    user = await idp.currentUser(request, env, url);
-  } catch (e) {
+  if ('user' in signIn) user = signIn.user;
+  else {
+    const e = signIn.error;
     // (f033125f) The provider couldn't check the sign-in (Access's keys unreachable, none cached): a passing outage, not
     // a missing sign-in or a wrong setup, so it asks for a retry rather than sending the administrator after a fault.
     if (!(e instanceof IdentityUnavailableError)) throw e;

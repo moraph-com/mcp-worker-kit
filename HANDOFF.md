@@ -36,6 +36,23 @@ routes slow, so the fixes below remove them.
    at the code it sent" checks that the earlier read changes nothing for a wrong client. The existing tests of code
    reuse, refresh reuse, races and revoked grants (`test/oauth.test.ts`) pass unchanged.
 
+3. **The consent screen waited for four D1 calls in a row, and the connections page for three.** Showing the consent
+   screen read the request, then its client, then the sign-in, then whether the person is disabled; pressing Allow
+   did the same and then wrote the batch. The request now comes with its client in one query (`ownRequest`), and the
+   sign-in is checked at the same time, since neither depends on the other. Its answer, or its failure, is only used
+   once the request is known to be good, so an expired request is still reported first. The connections page reads
+   the list together with the disabled check, and shows it only if the person isn't disabled; after a disconnect the
+   list is still read afterwards. With 10 ms per D1 call, the consent screen went from 42.8 ms to 22.1 ms, Allow from
+   54.1 ms to 33.1 ms, and the connections page from 32.3 ms to 22.0 ms. Test: `test/speed.test.ts`, "shows and
+   answers the consent screen after two and three D1 round trips", "still says an expired request first, even when
+   checking the sign-in fails too", and "shows the connections page after two D1 round trips". The pages look the
+   same: their HTML didn't change, and they were looked at in Chromium at 320px and 1200px, light and dark. One
+   change in behaviour: on a request that turns out to be expired, Access may now log a refused token, which it
+   didn't when the request was checked first.
+
+Not done: the daily clean-up's `DELETE ... WHERE expires_at < ?` statements scan their tables (no index on
+`expires_at`). It runs once a day from the cron, not on any route, so it was left alone.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development

@@ -12,7 +12,9 @@ import { sha256 } from '../src/util.ts';
 import {
   authorizeFlow,
   connect,
+  devLogin,
   form,
+  ORIGIN,
   mcp,
   pkce,
   REDIRECT,
@@ -141,5 +143,59 @@ describe('speed: D1 round trips per route', () => {
     );
     assert.equal(res.status, 401);
     assert.equal(k.rows('SELECT used_at FROM oauth_tokens WHERE used_at IS NOT NULL').length, 0, 'nothing claimed');
+  });
+
+  it('shows and answers the consent screen after two and three D1 round trips', async () => {
+    const k = setup();
+    const client = await registerClient(k);
+    const { challenge } = await pkce();
+    const qs = new URLSearchParams({
+      response_type: 'code',
+      client_id: client.client_id,
+      redirect_uri: REDIRECT,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+      state: 's',
+      scope: 'read',
+      resource: `${ORIGIN}/mcp`,
+    });
+    const a = await k.call(`/oauth/authorize?${qs}`);
+    const next = a.headers.get('location')!;
+    const cookie = `${a.headers.getSetCookie()[0]!.split(';')[0]}; ${await devLogin(k)}`;
+    // The request with its client, and the sign-in, together; then the users table's word on the person.
+    const shown = await roundTrips(k, next, { headers: { cookie } });
+    assert.equal(shown.res.status, 200);
+    assert.match(await shown.res.text(), /Allow Test assistant to use your account\?/);
+    assert.equal(shown.rounds, 2);
+    const answered = await roundTrips(k, next, {
+      ...form({ decision: 'approve' }),
+      headers: { 'content-type': 'application/x-www-form-urlencoded', origin: ORIGIN, cookie },
+    });
+    assert.equal(answered.res.status, 302);
+    assert.ok(new URL(answered.res.headers.get('location')!).searchParams.get('code'));
+    assert.equal(answered.rounds, 3);
+  });
+
+  it('on the consent screen, still says an expired request first, even when checking the sign-in fails too', async () => {
+    const k = setup();
+    const cookie = `__Host-kit_oauthreq=${'1'.repeat(48)}; ${await devLogin(k)}`;
+    k.db.failNext(/FROM dev_sessions/);
+    const res = await k.call(`/oauth/continue?req=${'0'.repeat(32)}`, { headers: { cookie } });
+    assert.equal(res.status, 400);
+    assert.match(await res.text(), /expired or was started in another browser/);
+  });
+
+  it('shows the connections page after two D1 round trips, and none of it to a disabled person', async () => {
+    const k = setup();
+    await connect(k);
+    const cookie = await devLogin(k);
+    const { rounds, res } = await roundTrips(k, '/oauth/continue/connections', { headers: { cookie } });
+    assert.equal(res.status, 200);
+    assert.match(await res.text(), /Test assistant/);
+    assert.equal(rounds, 2);
+    k.db.sqlite.prepare("UPDATE users SET disabled_at = datetime('now') WHERE name = 'Alice'").run();
+    // The dev sign-in already refuses a disabled person; Access doesn't, so the page's own check is what stops them.
+    const after = await k.call('/oauth/continue/connections', { headers: { cookie } });
+    assert.doesNotMatch(await after.text(), /Test assistant/);
   });
 });
