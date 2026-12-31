@@ -85,7 +85,7 @@ import {
 } from './util.ts';
 
 /** Every scope the server knows, in the order the metadata lists them. */
-export const SCOPE_LIST = Object.keys(SCOPES);
+const SCOPE_LIST = Object.keys(SCOPES);
 /** Binds an authorization request to the browser that started it. `__Host-` means Secure, Path=/ and no Domain. */
 const REQ_COOKIE = '__Host-kit_oauthreq';
 const ACCESS_PREFIX = 'mcpat_';
@@ -108,7 +108,7 @@ const unprefix = (value: string | null, prefix: string): string | null =>
 // ---------------------------------------------------------------- metadata
 
 /** The canonical URI of this MCP server (MCP authorization, "Canonical Server URI"): the resource every token is for. */
-export const resourceUrl = (url: URL): string => `${url.origin}/mcp`;
+const resourceUrl = (url: URL): string => `${url.origin}/mcp`;
 
 /** Normalises a resource indicator for comparison: lowercase scheme and host, no trailing slash. Null if invalid. */
 const canonicalResource = (r: string): string | null => {
@@ -225,7 +225,7 @@ const isLoopback = (u: URL) => u.protocol === 'http:' && LOOPBACK_HOSTS.includes
  *   refused.
  * - Never a fragment (RFC 6749 §3.1.2).
  */
-export function okRedirect(u: string): boolean {
+function okRedirect(u: string): boolean {
   try {
     const x = new URL(u);
     if (x.hash) return false;
@@ -248,7 +248,7 @@ export function okRedirect(u: string): boolean {
  * (RFC 8252 §7.3, which OAuth 2.1 adopts). Host, path and query must still match exactly. `localhost` and
  * `127.0.0.1` are different hosts here, on purpose.
  */
-export function redirectMatches(registered: string, asked: string): boolean {
+function redirectMatches(registered: string, asked: string): boolean {
   if (registered === asked) return true;
   try {
     const r = new URL(registered),
@@ -1182,7 +1182,7 @@ export async function revoke(request: Request, env: Env): Promise<Response> {
 // ---------------------------------------------------------------- who is calling
 
 /** An authenticated `/mcp` caller. */
-export interface Caller {
+interface Caller {
   grant: Grant;
   scopes: Set<string>;
   user: User;
@@ -1245,7 +1245,7 @@ export async function authenticate(
 }
 
 /** A person's connection as `my_connections` shows it. */
-export interface Connection {
+interface Connection {
   id: string;
   name: string;
   scopes: string;

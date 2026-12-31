@@ -94,7 +94,7 @@ export function providerFor(env: Env): IdentityProvider {
 }
 
 /** No sign-in configured: nobody can approve a connection, so only `/public` is useful. */
-export const noProvider: IdentityProvider = {
+const noProvider: IdentityProvider = {
   name: 'none',
   currentUser: async () => null,
   loginUrl: () => null,
@@ -296,7 +296,7 @@ const clearDevCookie = `${DEV_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; Sam
  * on localhost. Sessions are stored hashed in `dev_sessions` (`users.disabled_at` still applies), which keeps the
  * code path the same as a real provider's.
  */
-export const devProvider: IdentityProvider = {
+const devProvider: IdentityProvider = {
   name: 'dev',
   async currentUser(request, env, url) {
     if (!devOn(env, url)) return null;
