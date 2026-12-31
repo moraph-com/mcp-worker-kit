@@ -73,6 +73,15 @@ describe('basic routes', () => {
     }
   });
 
+  it('sizes text from the browser’s default font size, so a larger setting makes every page larger', async () => {
+    // With `body{font:16px…}` a browser set to a 24px default still showed 16px body text, while the `rem`-sized
+    // heading and hints grew to 36px and 21px. No font size in the stylesheet may be in pixels.
+    const html = await (await setup().call('/')).text();
+    const style = /<style>([^<]*)<\/style>/.exec(html)![1];
+    assert.match(style, /body\{font:100%\/1\.5 /);
+    assert.doesNotMatch(style, /font(-size)?:[^;}]*\d+px/);
+  });
+
   it('the keyboard focus ring stands out from the page in light and in dark mode', async () => {
     // WCAG 2.4.7 and 1.4.11: the browser's default ring (#101010 in Chromium) was about 1:1 against the dark page
     // (#151515), so in dark mode focus could not be seen. Every page shares this stylesheet.
