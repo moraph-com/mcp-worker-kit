@@ -15,7 +15,13 @@ import type { Icon } from '../icons.ts';
 import type { User } from '../identity.ts';
 import type { ToolContext } from '../tools/types.ts';
 
-/** One argument the person fills in. Every value arrives as a string of at most `MAX_PROMPT_ARGUMENT` characters. */
+/**
+ * One argument the person fills in. Every value arrives as a string of at most `MAX_PROMPT_ARGUMENT` characters.
+ *
+ * For adopters: the type of a prompt's `arguments`, for building them outside the prompt itself.
+ *
+ * @public
+ */
 export interface PromptArgument {
   name: string;
   description?: string;

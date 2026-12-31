@@ -28,15 +28,24 @@
  * stops someone at once, roles follow `ADMIN_EMAILS` as it is now, and `GRANT_MAX_DAYS` bounds how long a removal at
  * the provider goes unnoticed, because the provider can't be asked about a person on every tool call.
  */
-import { REQUESTS_PER_NETWORK } from './config.ts';
+import {
+  KEYS_CACHE_SECONDS,
+  KEYS_REFETCH_SECONDS,
+  LOGIN_MINUTES,
+  MAX_STALE_SECONDS,
+  REQUESTS_PER_NETWORK,
+  SESSION_HOURS,
+  SKEW_SECONDS,
+} from './config.ts';
 import type { Env } from './env.ts';
-import { IdentityUnavailableError, MAX_STALE_SECONDS, type IdentityProvider } from './identity.ts';
+import { verifyRs256, type Jwk } from './jwt.ts';
+import { IdentityUnavailableError, type IdentityProvider } from './identity.ts';
+import { getJson, keySet } from './keyset.ts';
 import { CONNECTIONS_PATH, hasPendingRequest } from './oauth.ts';
 import {
   adminRoles,
   ASCII_EMAIL,
   b64url,
-  b64urlDecode,
   clean,
   emailList,
   esc,
@@ -46,7 +55,6 @@ import {
   parseCookies,
   q,
   randomId,
-  readBody,
   safeNext,
   sha256,
   sqlTime,
@@ -56,19 +64,6 @@ const STATE_COOKIE = '__Host-kit_oidc_state';
 const SESSION_COOKIE = '__Host-kit_oidc';
 /** Set by sign-out, so the next sign-in asks the provider to sign someone in afresh. */
 const SWITCH_COOKIE = '__Host-kit_oidc_switch';
-/** How long the person has to finish signing in at the provider. */
-const LOGIN_MINUTES = 10;
-/** How long a sign-in lasts for the consent screen. Connections themselves last GRANT_MAX_DAYS. */
-const SESSION_HOURS = 8;
-const FETCH_TIMEOUT_MS = 5000;
-/** Discovery and key sets are trusted this long, then fetched again. */
-const CACHE_SECONDS = 600;
-/** The shortest time between fetches when a token names an unknown key or the last fetch failed. */
-const REFETCH_SECONDS = 30;
-/** Allowed clock difference with the provider for `exp`, `nbf` and `iat` (RFC 7519 §4.1.4). */
-const SKEW_SECONDS = 60;
-/** Discovery documents, key sets and token responses are a few KB. */
-const MAX_RESPONSE = 64 * 1024;
 
 interface Discovery {
   issuer: string;
@@ -76,19 +71,16 @@ interface Discovery {
   token_endpoint: string;
   jwks_uri: string;
 }
-type Jwk = JsonWebKey & { kid?: string };
 
 let discovery: { issuer: string; at: number; doc: Discovery } | null = null;
 let discoveryTried = 0;
-let keys: { uri: string; at: number; keys: Jwk[] } | null = null;
-let keysTried = 0;
+const oidcKeys = keySet('OIDC keys');
 
 /** For tests: forget cached discovery and keys. */
 export const resetOidcCache = (): void => {
   discovery = null;
   discoveryTried = 0;
-  keys = null;
-  keysTried = 0;
+  oidcKeys.reset();
 };
 
 const trimSlashes = (s: string): string => {
@@ -100,7 +92,6 @@ const issuerOf = (env: Env) => trimSlashes(String(env.OIDC_ISSUER || ''));
 /** Whether OpenID Connect sign-in is configured. */
 export const oidcConfigured = (env: Env): boolean => !!issuerOf(env) && !!env.OIDC_CLIENT_ID;
 
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const httpsUrl = (v: unknown): v is string => {
   try {
     return typeof v === 'string' && new URL(v).protocol === 'https:';
@@ -108,17 +99,6 @@ const httpsUrl = (v: unknown): v is string => {
     return false;
   }
 };
-
-/** GET a JSON object with a time limit and a size limit. */
-async function getJson(url: string, init: RequestInit = {}): Promise<Record<string, unknown>> {
-  const res = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
-  const text = await readBody(res, MAX_RESPONSE);
-  if (text === null) throw new Error(`${new URL(url).pathname}: response over ${MAX_RESPONSE} bytes`);
-  if (!res.ok) throw new Error(`${new URL(url).pathname}: HTTP ${res.status}`);
-  const body: unknown = JSON.parse(text);
-  if (!isRecord(body)) throw new Error(`${new URL(url).pathname}: not a JSON object`);
-  return body;
-}
 
 /**
  * The provider's discovery document, cached. Its `issuer` must equal the configured issuer exactly, and every endpoint
@@ -128,11 +108,11 @@ async function getJson(url: string, init: RequestInit = {}): Promise<Record<stri
  */
 async function discover(env: Env): Promise<Discovery> {
   const issuer = issuerOf(env);
-  if (discovery?.issuer === issuer && Date.now() - discovery.at < CACHE_SECONDS * 1000) return discovery.doc;
-  // During a provider outage, ask again at most every REFETCH_SECONDS, so anonymous requests can't each cause a fetch.
+  if (discovery?.issuer === issuer && Date.now() - discovery.at < KEYS_CACHE_SECONDS * 1000) return discovery.doc;
+  // During a provider outage, ask again at most every KEYS_REFETCH_SECONDS, so anonymous requests can't each cause a fetch.
   // A cached document may stand in through an outage, but not past MAX_STALE_SECONDS.
   const usable = discovery?.issuer === issuer && Date.now() - discovery.at <= MAX_STALE_SECONDS * 1000;
-  if (Date.now() - discoveryTried < REFETCH_SECONDS * 1000) {
+  if (Date.now() - discoveryTried < KEYS_REFETCH_SECONDS * 1000) {
     if (usable) return discovery!.doc;
     throw new IdentityUnavailableError('OIDC discovery: failed a moment ago');
   }
@@ -153,99 +133,45 @@ async function discover(env: Env): Promise<Discovery> {
   }
 }
 
-/** The JWK with this `kid`, fetching or refetching the key set as the cache and throttle allow. */
+/** The JWK with this `kid`, from the shared key-set cache (the same limits and throttle as Cloudflare Access). */
 async function signingKey(jwksUri: string, kid: string | undefined): Promise<Jwk | null> {
-  const now = Date.now();
-  const cached = keys?.uri === jwksUri ? keys : null;
-  const stale = !cached || now - cached.at >= CACHE_SECONDS * 1000;
-  const unknownKid = !!cached && !cached.keys.some((k) => k.kid === kid);
-  if ((stale || unknownKid) && now - keysTried >= REFETCH_SECONDS * 1000) {
-    keysTried = now;
-    try {
-      const body = await getJson(jwksUri);
-      keys = { uri: jwksUri, at: Date.now(), keys: Array.isArray(body.keys) ? (body.keys as Jwk[]) : [] };
-    } catch (e) {
-      console.error(JSON.stringify({ msg: 'OIDC key set fetch failed', err: String(e) }));
-      if (!cached) throw new IdentityUnavailableError(`OIDC keys: ${String(e)}`);
-    }
-  }
-  if (keys?.uri !== jwksUri) throw new IdentityUnavailableError('OIDC keys: none fetched yet');
-  // As for Access: stale keys carry sign-in through an outage, but a revoked key mustn't work for as long as it lasts.
-  if (Date.now() - keys.at > MAX_STALE_SECONDS * 1000)
-    throw new IdentityUnavailableError('OIDC keys: cached keys too old and a refetch failed');
-  const rsa = keys.keys.filter((k) => k.kty === 'RSA' && (k.use === undefined || k.use === 'sig'));
+  const keys = await oidcKeys.keys(jwksUri, kid);
+  const rsa = keys.filter((k) => k.kty === 'RSA' && (k.use === undefined || k.use === 'sig'));
   // A key set with a single signing key may leave out kid; otherwise kid must match.
   return (kid ? rsa.find((k) => k.kid === kid) : rsa.length === 1 ? rsa[0] : undefined) ?? null;
 }
 
-const decodeJson = (part: string): unknown => JSON.parse(new TextDecoder().decode(b64urlDecode(part)));
-
 /**
  * Verifies an ID token (OpenID Connect Core §3.1.3.7) and returns its claims, or null if it isn't valid.
  *
- * 1. **RS256 only**, whatever the header says otherwise: `none` and HS256-with-the-public-key are refused (RFC 8725).
- * 2. **The key** is chosen by `kid` from the provider's JWKS and imported as an RS256 key.
- * 3. **The signature** is verified before any claim is trusted.
- * 4. **The claims:** `iss` is the issuer; `aud` contains the client id, and if it names anyone else too, `azp` is the
+ * 1. **Header, key, signature, `exp` and `nbf`:** {@link verifyRs256}, the check Cloudflare Access sign-in uses too
+ *    (RS256 only, no `crit`, an RSA signing key of at least 2048 bits, the signature before any claim).
+ * 2. **The key** is chosen by `kid` from the provider's JWKS.
+ * 3. **The claims:** `iss` is the issuer; `aud` contains the client id, and if it names anyone else too, `azp` is the
  *    client id; `exp` hasn't passed, `nbf` has, and `iat` isn't in the future (each with leeway); `nonce` is the one
  *    sent; `sub` is present.
  *
  * @throws {IdentityUnavailableError} When the keys can't be fetched: couldn't check is not the same as invalid.
  */
-export async function verifyIdToken(
+async function verifyIdToken(
   token: string,
   env: Env,
   doc: Discovery,
   nonce: string,
   now = Date.now(),
 ): Promise<Record<string, unknown> | null> {
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  try {
-    const header = decodeJson(parts[0]);
-    // crit names extensions the verifier must understand; this one understands none (RFC 7515 §4.1.11).
-    if (!isRecord(header) || header.alg !== 'RS256' || header.crit !== undefined) return null;
-    const jwk = await signingKey(doc.jwks_uri, typeof header.kid === 'string' ? header.kid : undefined);
-    // The key must be meant for RS256 (if it says) and at least 2048 bits, counted without leading zero padding.
-    if (
-      !jwk ||
-      (jwk.alg !== undefined && jwk.alg !== 'RS256') ||
-      typeof jwk.n !== 'string' ||
-      modulusBits(jwk.n) < 2048
-    )
-      return null;
-    const key = await crypto.subtle.importKey(
-      'jwk',
-      { kty: 'RSA', n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
-      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-      false,
-      ['verify'],
-    );
-    const ok = await crypto.subtle.verify(
-      'RSASSA-PKCS1-v1_5',
-      key,
-      b64urlDecode(parts[2]),
-      new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
-    );
-    if (!ok) return null;
-    const c = decodeJson(parts[1]);
-    if (!isRecord(c)) return null;
-    const t = Math.floor(now / 1000);
-    const aud: unknown[] = Array.isArray(c.aud) ? c.aud : [c.aud];
-    if (c.iss !== doc.issuer) return null;
-    if (!aud.includes(env.OIDC_CLIENT_ID)) return null;
-    if (aud.length > 1 && c.azp !== env.OIDC_CLIENT_ID) return null;
-    if (c.azp !== undefined && c.azp !== env.OIDC_CLIENT_ID) return null;
-    if (typeof c.exp !== 'number' || c.exp < t - SKEW_SECONDS) return null;
-    if (typeof c.nbf === 'number' && c.nbf > t + SKEW_SECONDS) return null;
-    if (typeof c.iat !== 'number' || c.iat > t + SKEW_SECONDS) return null;
-    if (c.nonce !== nonce) return null;
-    if (typeof c.sub !== 'string' || !c.sub) return null;
-    return c;
-  } catch (e) {
-    if (e instanceof IdentityUnavailableError) throw e;
-    return null;
-  }
+  const c = await verifyRs256(token, (kid) => signingKey(doc.jwks_uri, kid), now);
+  if (!c) return null;
+  const t = Math.floor(now / 1000);
+  const aud: unknown[] = Array.isArray(c.aud) ? c.aud : [c.aud];
+  if (c.iss !== doc.issuer) return null;
+  if (!aud.includes(env.OIDC_CLIENT_ID)) return null;
+  if (aud.length > 1 && c.azp !== env.OIDC_CLIENT_ID) return null;
+  if (c.azp !== undefined && c.azp !== env.OIDC_CLIENT_ID) return null;
+  if (typeof c.iat !== 'number' || c.iat > t + SKEW_SECONDS) return null;
+  if (c.nonce !== nonce) return null;
+  if (typeof c.sub !== 'string' || !c.sub) return null;
+  return c;
 }
 
 /**
@@ -274,14 +200,7 @@ export function admits(email: string | null, claims: Record<string, unknown>, is
   return !google || claims.hd === email!.slice(email!.lastIndexOf('@') + 1);
 }
 
-/** The size of an RSA modulus in bits, leading zero bytes and bits not counted. */
-export function modulusBits(n: string): number {
-  const bytes = b64urlDecode(n);
-  let i = 0;
-  while (i < bytes.length && bytes[i] === 0) i++;
-  if (i === bytes.length) return 0;
-  return (bytes.length - i) * 8 - (Math.clz32(bytes[i]) - 24);
-}
+export { modulusBits } from './jwt.ts';
 const allowListSet = (env: Env) =>
   env.OIDC_ALLOW_ANY_USER === '1' ||
   emailList(env.OIDC_ALLOWED_EMAILS).length > 0 ||

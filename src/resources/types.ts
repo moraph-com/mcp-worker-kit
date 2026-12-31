@@ -22,17 +22,32 @@ import type { User } from '../identity.ts';
 import type { ToolContext } from '../tools/types.ts';
 import { isDate } from '../tools/formats.ts';
 
-/** What reading a resource gives: its text, or its bytes ({@link ResourceBlob}), and its media type. */
+/**
+ * What reading a resource gives: its text, or its bytes ({@link ResourceBlob}), and its media type.
+ *
+ * For adopters: the return type of your own resources' `read`.
+ *
+ * @public
+ */
 export type ResourceContents = ResourceText | ResourceBlob;
 
-/** A text resource, such as Markdown or JSON. */
+/**
+ * A text resource, such as Markdown or JSON. For adopters writing a resource's `read`.
+ *
+ * @public
+ */
 export interface ResourceText {
   text: string;
   /** Defaults to the resource's own `mimeType`. */
   mimeType?: string;
 }
 
-/** A binary resource, such as an image or a PDF. It's sent base64-encoded (`blob` in MCP). */
+/**
+ * A binary resource, such as an image or a PDF. It's sent base64-encoded (`blob` in MCP). For adopters writing a
+ * resource's `read`.
+ *
+ * @public
+ */
 export interface ResourceBlob {
   blob: Uint8Array;
   /** Defaults to the resource's own `mimeType`. */
@@ -59,6 +74,10 @@ interface Common {
  *   model.
  * - `priority`: how much it matters, from 0 (optional) to 1 (effectively required).
  * - `lastModified`: when it last changed, as an ISO 8601 date and time with an offset (`2026-12-20T09:30:00Z`).
+ *
+ * For adopters: the type of a resource's `annotations`, for building them outside the resource itself.
+ *
+ * @public
  */
 export interface ResourceAnnotations {
   audience?: ('user' | 'assistant')[];
