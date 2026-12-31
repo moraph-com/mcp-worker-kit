@@ -28,12 +28,12 @@ import {
 import { clean, readBody } from './util.ts';
 
 /** The draft recommends that servers accept documents of at least 5 KB, and that is what real clients send. */
-export const MAX_METADATA_BYTES = 5 * 1024;
+const MAX_METADATA_BYTES = 5 * 1024;
 /** The longest a `client_id` URL may be. Registered redirect URIs have the same limit. */
 const MAX_URL = 500;
 
 /** A checked client metadata document: what the server stores about the client. */
-export interface ClientMetadata {
+interface ClientMetadata {
   id: string;
   name: string;
   redirectUris: string[];

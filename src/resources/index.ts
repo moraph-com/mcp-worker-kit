@@ -7,17 +7,17 @@
  */
 import { EXAMPLE_RESOURCES, EXAMPLE_TEMPLATES } from './examples.ts';
 import { iconProblem } from '../icons.ts';
+import { AUDIT_LABEL_MAX, MCP_NAME as NAME } from '../names.ts';
 import { annotationsProblem, templateProblem, type Resource, type ResourceTemplate } from './types.ts';
 
 export const RESOURCES: Resource[] = [...EXAMPLE_RESOURCES];
 export const RESOURCE_TEMPLATES: ResourceTemplate[] = [...EXAMPLE_TEMPLATES];
 
-const NAME = /^[A-Za-z0-9_.-]{1,128}$/;
 const names = new Set<string>();
 const uris = new Set<string>();
 for (const r of [...RESOURCES, ...RESOURCE_TEMPLATES]) {
   // The audit trail's tool column holds 64 characters, and resource:<name> must fit, so two names never share a row.
-  if (!NAME.test(r.name) || `resource:${r.name}`.length > 64)
+  if (!NAME.test(r.name) || `resource:${r.name}`.length > AUDIT_LABEL_MAX)
     throw new Error(`Resource name ${JSON.stringify(r.name)} isn't valid (at most 55 characters of A-Z a-z 0-9 _ - .)`);
   if (names.has(r.name)) throw new Error(`Two resources are called ${r.name}`);
   names.add(r.name);

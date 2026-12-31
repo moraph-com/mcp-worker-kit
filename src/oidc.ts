@@ -39,11 +39,11 @@ import {
   SKEW_SECONDS,
 } from './config.ts';
 import type { Env } from './env.ts';
+import { isRecord, verifyRs256, type Jwk } from './jwt.ts';
 import { IdentityUnavailableError, type IdentityProvider } from './identity.ts';
 import { CONNECTIONS_PATH, hasPendingRequest } from './oauth.ts';
 import {
   b64url,
-  b64urlDecode,
   clean,
   esc,
   networkKey,
@@ -71,7 +71,6 @@ interface Discovery {
   token_endpoint: string;
   jwks_uri: string;
 }
-type Jwk = JsonWebKey & { kid?: string };
 
 let discovery: { issuer: string; at: number; doc: Discovery } | null = null;
 let discoveryTried = 0;
@@ -95,7 +94,6 @@ const issuerOf = (env: Env) => trimSlashes(String(env.OIDC_ISSUER || ''));
 /** Whether OpenID Connect sign-in is configured. */
 export const oidcConfigured = (env: Env): boolean => !!issuerOf(env) && !!env.OIDC_CLIENT_ID;
 
-const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const httpsUrl = (v: unknown): v is string => {
   try {
     return typeof v === 'string' && new URL(v).protocol === 'https:';
@@ -173,74 +171,37 @@ async function signingKey(jwksUri: string, kid: string | undefined): Promise<Jwk
   return (kid ? rsa.find((k) => k.kid === kid) : rsa.length === 1 ? rsa[0] : undefined) ?? null;
 }
 
-const decodeJson = (part: string): unknown => JSON.parse(new TextDecoder().decode(b64urlDecode(part)));
-
 /**
  * Verifies an ID token (OpenID Connect Core §3.1.3.7) and returns its claims, or null if it isn't valid.
  *
- * 1. **RS256 only**, whatever the header says otherwise: `none` and HS256-with-the-public-key are refused (RFC 8725).
- * 2. **The key** is chosen by `kid` from the provider's JWKS and imported as an RS256 key.
- * 3. **The signature** is verified before any claim is trusted.
- * 4. **The claims:** `iss` is the issuer; `aud` contains the client id, and if it names anyone else too, `azp` is the
+ * 1. **Header, key, signature, `exp` and `nbf`:** {@link verifyRs256}, the check Cloudflare Access sign-in uses too
+ *    (RS256 only, no `crit`, an RSA signing key of at least 2048 bits, the signature before any claim).
+ * 2. **The key** is chosen by `kid` from the provider's JWKS.
+ * 3. **The claims:** `iss` is the issuer; `aud` contains the client id, and if it names anyone else too, `azp` is the
  *    client id; `exp` hasn't passed, `nbf` has, and `iat` isn't in the future (each with leeway); `nonce` is the one
  *    sent; `sub` is present.
  *
  * @throws {IdentityUnavailableError} When the keys can't be fetched: couldn't check is not the same as invalid.
  */
-export async function verifyIdToken(
+async function verifyIdToken(
   token: string,
   env: Env,
   doc: Discovery,
   nonce: string,
   now = Date.now(),
 ): Promise<Record<string, unknown> | null> {
-  const parts = token.split('.');
-  if (parts.length !== 3) return null;
-  try {
-    const header = decodeJson(parts[0]);
-    // crit names extensions the verifier must understand; this one understands none (RFC 7515 §4.1.11).
-    if (!isRecord(header) || header.alg !== 'RS256' || header.crit !== undefined) return null;
-    const jwk = await signingKey(doc.jwks_uri, typeof header.kid === 'string' ? header.kid : undefined);
-    // The key must be meant for RS256 (if it says) and at least 2048 bits, counted without leading zero padding.
-    if (
-      !jwk ||
-      (jwk.alg !== undefined && jwk.alg !== 'RS256') ||
-      typeof jwk.n !== 'string' ||
-      modulusBits(jwk.n) < 2048
-    )
-      return null;
-    const key = await crypto.subtle.importKey(
-      'jwk',
-      { kty: 'RSA', n: jwk.n, e: jwk.e, alg: 'RS256', ext: true },
-      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-      false,
-      ['verify'],
-    );
-    const ok = await crypto.subtle.verify(
-      'RSASSA-PKCS1-v1_5',
-      key,
-      b64urlDecode(parts[2]),
-      new TextEncoder().encode(`${parts[0]}.${parts[1]}`),
-    );
-    if (!ok) return null;
-    const c = decodeJson(parts[1]);
-    if (!isRecord(c)) return null;
-    const t = Math.floor(now / 1000);
-    const aud: unknown[] = Array.isArray(c.aud) ? c.aud : [c.aud];
-    if (c.iss !== doc.issuer) return null;
-    if (!aud.includes(env.OIDC_CLIENT_ID)) return null;
-    if (aud.length > 1 && c.azp !== env.OIDC_CLIENT_ID) return null;
-    if (c.azp !== undefined && c.azp !== env.OIDC_CLIENT_ID) return null;
-    if (typeof c.exp !== 'number' || c.exp < t - SKEW_SECONDS) return null;
-    if (typeof c.nbf === 'number' && c.nbf > t + SKEW_SECONDS) return null;
-    if (typeof c.iat !== 'number' || c.iat > t + SKEW_SECONDS) return null;
-    if (c.nonce !== nonce) return null;
-    if (typeof c.sub !== 'string' || !c.sub) return null;
-    return c;
-  } catch (e) {
-    if (e instanceof IdentityUnavailableError) throw e;
-    return null;
-  }
+  const c = await verifyRs256(token, (kid) => signingKey(doc.jwks_uri, kid), now);
+  if (!c) return null;
+  const t = Math.floor(now / 1000);
+  const aud: unknown[] = Array.isArray(c.aud) ? c.aud : [c.aud];
+  if (c.iss !== doc.issuer) return null;
+  if (!aud.includes(env.OIDC_CLIENT_ID)) return null;
+  if (aud.length > 1 && c.azp !== env.OIDC_CLIENT_ID) return null;
+  if (c.azp !== undefined && c.azp !== env.OIDC_CLIENT_ID) return null;
+  if (typeof c.iat !== 'number' || c.iat > t + SKEW_SECONDS) return null;
+  if (c.nonce !== nonce) return null;
+  if (typeof c.sub !== 'string' || !c.sub) return null;
+  return c;
 }
 
 /** Roles from `ADMIN_EMAILS`, as under Access. Only a verified email counts. */
@@ -289,14 +250,7 @@ export function admits(email: string | null, claims: Record<string, unknown>, is
   return !google || claims.hd === email!.slice(email!.lastIndexOf('@') + 1);
 }
 
-/** The size of an RSA modulus in bits, leading zero bytes and bits not counted. */
-export function modulusBits(n: string): number {
-  const bytes = b64urlDecode(n);
-  let i = 0;
-  while (i < bytes.length && bytes[i] === 0) i++;
-  if (i === bytes.length) return 0;
-  return (bytes.length - i) * 8 - (Math.clz32(bytes[i]) - 24);
-}
+export { modulusBits } from './jwt.ts';
 const allowListSet = (env: Env) =>
   env.OIDC_ALLOW_ANY_USER === '1' ||
   list(env.OIDC_ALLOWED_EMAILS).length > 0 ||

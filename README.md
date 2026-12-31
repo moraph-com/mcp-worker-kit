@@ -78,7 +78,7 @@ src/tools/           Tool type, argument checking, example tools and the tool li
 src/prompts/         Prompt type, example prompts and the prompt list
 src/resources/       Resource and template types, example resources and the resource lists
 migrations/          D1 schema (0001_init.sql, then 0002_...), with what each column is for
-scripts/             smoke.ts (`npm run smoke`), and sdk-check.ts, sdk-oauth-check.ts and test-workerd.ts (`npm run test:workerd`)
+scripts/             smoke.ts (`npm run smoke`), unused-exports.ts (`npm run lint`), and sdk-check.ts, sdk-oauth-check.ts and test-workerd.ts (`npm run test:workerd`)
 test/                node:test suites for OAuth, MCP, identity and validation, plus the in-memory D1 stand-in
 .github/             CI workflow, Dependabot config, issue forms and PR template
 wrangler.jsonc       Worker configuration: D1 binding, cron, vars, optional rate limiter
@@ -164,7 +164,7 @@ says. Never set it anywhere else.
 ```sh
 npm test               # node:test against an in-memory D1 stand-in (node:sqlite); Node 22.18+ runs the TypeScript directly
 npm run typecheck
-npm run lint           # ESLint with type-aware typescript-eslint rules
+npm run lint           # ESLint with type-aware typescript-eslint rules, then the unused-export check
 npm run format         # Prettier, rewrites files (format:check only checks)
 npm run check          # typecheck, lint, format check and tests: what CI runs, less the bundle step and test:workerd
 npm run test:workerd   # smoke check + the official MCP SDK client, against the Worker in Cloudflare's runtime

@@ -55,6 +55,12 @@ describe('toolProblem', () => {
     ];
     for (const t of bad) assert.ok(toolProblem(t), JSON.stringify(t.annotations ?? t.name));
   });
+
+  it('toolProblem refuses a name over 64 characters', () => {
+    // The audit trail keeps 64 characters of the name: two longer names sharing their first 64 would share a record.
+    assert.equal(toolProblem(tool({ name: 'a'.repeat(64) })), null);
+    assert.match(String(toolProblem(tool({ name: 'a'.repeat(65) }))), /longer than 64 characters/);
+  });
 });
 
 describe('lists', () => {
