@@ -27,6 +27,8 @@ import { verifyRs256, type Jwk } from './jwt.ts';
 import { keySet } from './keyset.ts';
 import { oidcConfigured, oidcProvider } from './oidc.ts';
 import {
+  adminRoles,
+  ASCII_EMAIL,
   clean,
   esc,
   one,
@@ -190,16 +192,6 @@ export async function verifyAccessJwt(
   return claims;
 }
 
-/** Roles under Access: `admin` if the email is in `ADMIN_EMAILS` (case-insensitive), otherwise none. */
-const accessRoles = (email: string | null | undefined, env: Env): string[] => {
-  const admins = String(env.ADMIN_EMAILS || '')
-    .toLowerCase()
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return email && admins.includes(email.toLowerCase()) ? ['admin'] : [];
-};
-
 /**
  * Cloudflare Access. Put an Access application in front of `/oauth/continue` (and only that path: the OAuth and MCP
  * endpoints are called by assistants, which can't pass an Access login).
@@ -214,8 +206,11 @@ export const accessProvider: IdentityProvider = {
     const c = await verifyAccessJwt(token, env);
     if (!c) return null;
     const sub = c.sub as string; // verifyAccessJwt guarantees a non-empty string
-    const email = typeof c.email === 'string' ? c.email.toLowerCase() : null;
-    return { id: `access:${sub}`, name: email || sub, email, roles: accessRoles(email, env) };
+    // Lower-cased only when plain ASCII: lower-casing the Kelvin sign (U+212A) would turn it into `k`, and the stored
+    // email is what later role checks read.
+    const raw = typeof c.email === 'string' ? c.email : null;
+    const email = raw && ASCII_EMAIL.test(raw) ? raw.toLowerCase() : raw;
+    return { id: `access:${sub}`, name: email || sub, email, roles: adminRoles(email, env) };
   },
   // On every tool call and refresh: the person must not be disabled in the users table, and their roles follow
   // ADMIN_EMAILS as it is now, not as it was when they connected. Access itself can't be asked here: it only vouches
@@ -226,7 +221,7 @@ export const accessProvider: IdentityProvider = {
       'SELECT id, name, email FROM users WHERE id = ? AND disabled_at IS NULL',
       id,
     );
-    return u ? { id: u.id, name: u.name, email: u.email, roles: accessRoles(u.email, env) } : null;
+    return u ? { id: u.id, name: u.name, email: u.email, roles: adminRoles(u.email, env) } : null;
   },
   // Access protects /oauth/continue itself, so a request that reaches the Worker there without a token means Access
   // isn't set up on that path. There is nowhere useful to send the person, and the error page says what's missing.
