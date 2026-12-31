@@ -150,6 +150,16 @@ describe('Cloudflare Access sign-in', () => {
     assert.deepEqual(u, { id: 'access:user-1', name: 'boss@example.com', email: 'boss@example.com', roles: ['admin'] });
   });
 
+  it('Access gives no admin role to an email with the Kelvin sign', async () => {
+    const e = { ...env, ADMIN_EMAILS: 'admin@kitco.example' } as Env;
+    const req = new Request('https://mcp.example/oauth/continue', {
+      headers: { 'cf-access-jwt-assertion': await sign({ ...good(), email: 'admin@\u212Aitco.example' }) },
+    });
+    const u = await accessProvider.currentUser(req, e, new URL(req.url));
+    assert.equal(u?.email, 'admin@\u212Aitco.example');
+    assert.deepEqual(u?.roles, []);
+  });
+
   // A failed fetch used to be retried on every request, so an outage multiplied outbound traffic. With no keys cached,
   // the token can't be checked at all: that is "unavailable", not "invalid" (f033125f), and it is logged.
   it('stops trusting cached keys a day into an outage, so a revoked key stops working', async () => {

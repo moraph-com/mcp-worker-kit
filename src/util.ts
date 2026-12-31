@@ -339,3 +339,24 @@ export async function page(title: string, body: string, status = 200, formTarget
     },
   });
 }
+
+// ---------------------------------------------------------------- email lists
+
+/** Plain ASCII only: lower-casing a look-alike such as the Kelvin sign (U+212A) would otherwise turn it into `k`. */
+export const ASCII_EMAIL = /^[\x21-\x7e]+@[\x21-\x7e]+$/;
+
+/** A comma-separated setting (`ADMIN_EMAILS`, `OIDC_ALLOWED_EMAILS`, `OIDC_ALLOWED_DOMAINS`), lower-cased and trimmed. */
+export const emailList = (v: string | undefined): string[] =>
+  String(v || '')
+    .toLowerCase()
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/**
+ * Roles from `ADMIN_EMAILS`, the same under Cloudflare Access and OpenID Connect: `admin` for a plain-ASCII email on
+ * the list (case-insensitive), otherwise none. A non-ASCII email never matches, so a look-alike can't lower-case its
+ * way onto the list.
+ */
+export const adminRoles = (email: string | null | undefined, env: Env): string[] =>
+  email && ASCII_EMAIL.test(email) && emailList(env.ADMIN_EMAILS || '').includes(email.toLowerCase()) ? ['admin'] : [];

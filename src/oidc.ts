@@ -33,9 +33,12 @@ import type { Env } from './env.ts';
 import { IdentityUnavailableError, MAX_STALE_SECONDS, type IdentityProvider } from './identity.ts';
 import { CONNECTIONS_PATH, hasPendingRequest } from './oauth.ts';
 import {
+  adminRoles,
+  ASCII_EMAIL,
   b64url,
   b64urlDecode,
   clean,
+  emailList,
   esc,
   networkKey,
   one,
@@ -245,26 +248,6 @@ export async function verifyIdToken(
   }
 }
 
-/** Roles from `ADMIN_EMAILS`, as under Access. Only a verified email counts. */
-const rolesFor = (email: string | null, env: Env): string[] => {
-  const admins = String(env.ADMIN_EMAILS || '')
-    .toLowerCase()
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-  return email && admins.includes(email) ? ['admin'] : [];
-};
-
-const list = (v: string | undefined) =>
-  String(v || '')
-    .toLowerCase()
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean);
-
-/** Plain ASCII only: lower-casing a look-alike such as the Kelvin sign (U+212A) would otherwise turn it into `k`. */
-const ASCII_EMAIL = /^[\x21-\x7e]+@[\x21-\x7e]+$/;
-
 /**
  * Whether this person may use the server: a verified email in `OIDC_ALLOWED_EMAILS` or at a domain in
  * `OIDC_ALLOWED_DOMAINS`, or anyone the provider vouches for when `OIDC_ALLOW_ANY_USER=1`. With none configured,
@@ -275,7 +258,7 @@ export function allowed(email: string | null, env: Env): boolean {
   if (env.OIDC_ALLOW_ANY_USER === '1') return true;
   if (!email || !ASCII_EMAIL.test(email)) return false;
   const domain = email.slice(email.lastIndexOf('@') + 1);
-  return list(env.OIDC_ALLOWED_EMAILS).includes(email) || list(env.OIDC_ALLOWED_DOMAINS).includes(domain);
+  return emailList(env.OIDC_ALLOWED_EMAILS).includes(email) || emailList(env.OIDC_ALLOWED_DOMAINS).includes(domain);
 }
 
 /**
@@ -286,7 +269,7 @@ export function allowed(email: string | null, env: Env): boolean {
  */
 export function admits(email: string | null, claims: Record<string, unknown>, issuer: string, env: Env): boolean {
   if (!allowed(email, env)) return false;
-  if (env.OIDC_ALLOW_ANY_USER === '1' || list(env.OIDC_ALLOWED_EMAILS).includes(email ?? '')) return true;
+  if (env.OIDC_ALLOW_ANY_USER === '1' || emailList(env.OIDC_ALLOWED_EMAILS).includes(email ?? '')) return true;
   const google = new URL(issuer).hostname === 'accounts.google.com';
   return !google || claims.hd === email!.slice(email!.lastIndexOf('@') + 1);
 }
@@ -301,8 +284,8 @@ export function modulusBits(n: string): number {
 }
 const allowListSet = (env: Env) =>
   env.OIDC_ALLOW_ANY_USER === '1' ||
-  list(env.OIDC_ALLOWED_EMAILS).length > 0 ||
-  list(env.OIDC_ALLOWED_DOMAINS).length > 0;
+  emailList(env.OIDC_ALLOWED_EMAILS).length > 0 ||
+  emailList(env.OIDC_ALLOWED_DOMAINS).length > 0;
 
 /** A provider-scoped user id: `sub` is unique only within one issuer (OpenID Connect Core §2), so the issuer is in it. */
 const userId = async (issuer: string, sub: string) => `oidc:${(await sha256(issuer)).slice(0, 8)}:${sub}`;
@@ -331,7 +314,7 @@ export const oidcProvider: IdentityProvider = {
     );
     // Only this provider's users, and only while the allowlist still admits them.
     if (!row || !row.id.startsWith('oidc:') || !allowed(row.email, env)) return null;
-    return { id: row.id, name: row.name, email: row.email, roles: rolesFor(row.email, env) };
+    return { id: row.id, name: row.name, email: row.email, roles: adminRoles(row.email, env) };
   },
   loginUrl: (next) => `/oidc/login?next=${encodeURIComponent(next)}`,
   logoutUrl: (next) => `/oidc/logout?next=${encodeURIComponent(next)}`,
@@ -345,7 +328,7 @@ export const oidcProvider: IdentityProvider = {
       id,
     );
     if (!u || !allowed(u.email, env)) return null;
-    return { id: u.id, name: u.name, email: u.email, roles: rolesFor(u.email, env) };
+    return { id: u.id, name: u.name, email: u.email, roles: adminRoles(u.email, env) };
   },
   async routes(request, env, url) {
     if (!['/oidc/login', '/oidc/callback', '/oidc/logout'].includes(url.pathname)) return null;
