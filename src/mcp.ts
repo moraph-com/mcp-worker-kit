@@ -366,7 +366,7 @@ const needsWrite = (c: ToolContext, t: Tool): boolean =>
   !!c.user && !c.scopes.has('write') && toolsFor(c.user, new Set([...c.scopes, 'write'])).includes(t);
 
 /** What the assistant is told when a write tool fails with anything but a {@link ToolError}. */
-export const UNKNOWN_WRITE_FAILURE =
+const UNKNOWN_WRITE_FAILURE =
   'Something went wrong, and this change may already have been made. Check before trying again.';
 
 const toolError = (text: string) => ({ content: [{ type: 'text', text }], isError: true });

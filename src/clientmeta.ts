@@ -22,19 +22,19 @@
 import { clean, readBody } from './util.ts';
 
 /** The draft recommends that servers accept documents of at least 5 KB, and that is what real clients send. */
-export const MAX_METADATA_BYTES = 5 * 1024;
+const MAX_METADATA_BYTES = 5 * 1024;
 /** How long to wait for the document. Like the Access JWKS fetch, a hung fetch would hold the request open. */
 export const METADATA_TIMEOUT_MS = 5000;
 /** The longest a `client_id` URL may be. Registered redirect URIs have the same limit. */
 const MAX_URL = 500;
 /** Cache bounds for a fetched document. At least a minute, so a burst of requests fetches it once; at most a day. */
-export const MIN_CACHE_SECONDS = 60;
-export const MAX_CACHE_SECONDS = 86400;
+const MIN_CACHE_SECONDS = 60;
+const MAX_CACHE_SECONDS = 86400;
 /** Used when the response says nothing about caching. */
-export const DEFAULT_CACHE_SECONDS = 3600;
+const DEFAULT_CACHE_SECONDS = 3600;
 
 /** A checked client metadata document: what the server stores about the client. */
-export interface ClientMetadata {
+interface ClientMetadata {
   id: string;
   name: string;
   redirectUris: string[];

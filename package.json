@@ -34,7 +34,7 @@
     "db:migrate": "wrangler d1 migrations apply mcp-worker-kit --remote",
     "db:migrate:local": "wrangler d1 migrations apply mcp-worker-kit --local",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/unused-exports.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "test": "node --test --test-reporter=spec test/*.test.ts",

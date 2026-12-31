@@ -189,7 +189,7 @@ const decodeJson = (part: string): unknown => JSON.parse(new TextDecoder().decod
  *
  * @throws {IdentityUnavailableError} When the keys can't be fetched: couldn't check is not the same as invalid.
  */
-export async function verifyIdToken(
+async function verifyIdToken(
   token: string,
   env: Env,
   doc: Discovery,
