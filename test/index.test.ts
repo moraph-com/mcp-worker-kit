@@ -73,6 +73,16 @@ describe('basic routes', () => {
     }
   });
 
+  it('lets inline code break, so a long server address never pushes the page sideways', async () => {
+    // WCAG 1.4.10 Reflow: the info page shows the address to connect to in <code>. With no hyphen in it
+    // (https://mcp.examplecompany.com/public) it had nowhere to wrap: at 320 CSS pixels it was cut off and the page
+    // was 345px wide. Inline code now breaks where it must.
+    const html = await (await setup().call('/')).text();
+    assert.match(html, /<p><strong>Public tools only:<\/strong> <code>http:\/\/localhost:8787\/public<\/code><\/p>/);
+    const style = /<style>([^<]*)<\/style>/.exec(html)![1];
+    assert.match(style, /(^|\})code\{[^}]*overflow-wrap:break-word[^}]*\}/);
+  });
+
   it('sizes text from the browser’s default font size, so a larger setting makes every page larger', async () => {
     // With `body{font:16px…}` a browser set to a 24px default still showed 16px body text, while the `rem`-sized
     // heading and hints grew to 36px and 21px. No font size in the stylesheet may be in pixels.

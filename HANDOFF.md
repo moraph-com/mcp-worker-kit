@@ -2,6 +2,23 @@
 
 Notes for whoever picks this up next: defects found and fixed, and what each fix does not prove.
 
+## Accessibility pass, third: reflow and larger text (December 2026)
+
+There is no native app here, so VoiceOver, TalkBack and Dynamic Type mean the HTML pages as a phone's browser shows
+them. Every page (info, development sign-in, consent, connections, error) was rendered from the test harness and
+checked in Chromium at 320px and 1200px, light and dark, with the browser's default font at 16px and at 32px (the
+nearest a desktop browser comes to a large Dynamic Type or Android font setting). The earlier passes' labels, titles,
+focus ring and contrast still hold. The defects below were found by measuring the page width and looking.
+
+1. **A server address without a hyphen pushed the info page off a phone screen (reflow).** The info page shows the
+   address to connect to in `<code>`. The earlier reflow check used `localhost:8787`, which fits; an address such as
+   `https://mcp.examplecompany.com/public` has nowhere to wrap, so at 320px it was cut off at the edge and the page
+   was 345px wide (WCAG 1.4.10), even at the default font size. Inline code now has `overflow-wrap:break-word`, which
+   breaks only a word that would overflow and leaves table columns alone, so the tables still scroll in their own
+   region. Test: `test/index.test.ts`, "lets inline code break, so a long server address never pushes the page
+   sideways". Checked in Chromium at 320px with that address and with a 32px default font: the page is 320px wide.
+   The test checks the style rule, not the rendered width.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development
