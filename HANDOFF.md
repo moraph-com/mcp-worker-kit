@@ -157,3 +157,13 @@ other.
    trying again won't help and the administrator must fix the setup; the rest keep the 401 "try again". Test:
    `test/oidc.test.ts`, "refuses an ID token with …, and logs which check refused it" (14 cases). The signature, key and
    expiry checks are still one reason, for the reason given above for Access. Not proven against a real provider.
+
+2. **An `OIDC_ISSUER` without `https://` looked like an outage (an error that said the wrong thing).** With the
+   issuer set to `yourcompany.okta.com`, discovery failed on an invalid URL and every sign-in page answered 503 "try
+   again in a minute", which can never work; with `http://…`, the discovery document, and so the address of the keys
+   ID tokens are checked with, was fetched in the clear (the endpoints in it already had to be https). The sign-in
+   routes now refuse an issuer that isn't an https URL without query or fragment before fetching anything: a 500
+   page that says trying again won't help and names `OIDC_ISSUER`, and the log line `OIDC_ISSUER is not an https URL`
+   (the setting's name, not its value). Test: `test/oidc.test.ts`, "says an OIDC_ISSUER that is not an https URL is
+   a setup fault, and fetches nothing". A discovery document naming another issuer still answers 503, as the existing
+   test asks: that case wasn't changed.

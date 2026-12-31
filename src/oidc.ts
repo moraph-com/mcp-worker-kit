@@ -286,6 +286,16 @@ export const oidcProvider: IdentityProvider = {
         403,
       );
     if (request.method !== 'GET') return new Response('Method not allowed', { status: 405, headers: { allow: 'GET' } });
+    // An issuer that isn't an https URL (`yourcompany.okta.com` with no scheme, or `http://…`) used to fail discovery
+    // like an outage: every sign-in page said "try again in a minute", which never works, and an http issuer would
+    // have had its discovery document, and so its keys' address, fetched in the clear. It is a setting to fix.
+    if (!httpsUrl(issuerOf(env)) || /[?#]/.test(issuerOf(env))) {
+      console.error(JSON.stringify({ msg: 'OIDC_ISSUER is not an https URL', setting: 'OIDC_ISSUER' }));
+      return failPage(
+        'Sign-in isn’t set up correctly on this server, so trying again won’t help. Tell this server’s administrator: OIDC_ISSUER must be the provider’s https issuer URL.',
+        500,
+      );
+    }
     let doc: Discovery;
     try {
       doc = await discover(env);

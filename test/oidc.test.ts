@@ -445,6 +445,40 @@ describe('OpenID Connect sign-in', () => {
     assert.equal(res.headers.get('retry-after'), '60');
   });
 
+  it('says an OIDC_ISSUER that is not an https URL is a setup fault, and fetches nothing', async () => {
+    const quiet = console.error;
+    const logged: string[] = [];
+    console.error = (m: string) => void logged.push(String(m));
+    const fetched: string[] = [];
+    const fakeFetch = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      fetched.push(String(input));
+      return fakeFetch(input, init);
+    }) as typeof fetch;
+    try {
+      for (const issuer of ['idp.example', 'http://idp.example', 'https://idp.example?tenant=1', 'https://']) {
+        resetOidcCache();
+        const k = setup({ ...VARS, OIDC_ISSUER: issuer });
+        for (const path of ['/oidc/login?next=/', '/oidc/callback?state=x&code=y']) {
+          const res = await k.call(path);
+          assert.equal(res.status, 500, `${issuer} ${path}`);
+          assert.equal(res.headers.get('retry-after'), null, 'not an outage: no retry');
+          const text = await res.text();
+          assert.match(text, /trying again won’t help/);
+          assert.match(text, /OIDC_ISSUER/);
+        }
+      }
+      assert.deepEqual(fetched, [], 'no discovery document is fetched, over http or at all');
+      const lines = logged.map((l) => JSON.parse(l) as { msg: string });
+      assert.equal(lines.length, 8);
+      assert.ok(lines.every((l) => l.msg === 'OIDC_ISSUER is not an https URL'));
+      assert.ok(!logged.join('\n').includes('idp.example'), 'the setting is named, its value is not logged');
+    } finally {
+      console.error = quiet;
+      globalThis.fetch = fakeFetch;
+    }
+  });
+
   it('stops trusting a cached discovery document and keys a day into an outage', async () => {
     const k = setup(VARS);
     const { at, stateCookie } = await startSignIn(k);
