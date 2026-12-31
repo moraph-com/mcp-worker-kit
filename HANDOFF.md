@@ -16,6 +16,16 @@ labels, names, headings and text contrast already pass. The defects below were f
    default font size". Checked in Chromium with a 24px default: body text 24px, hints 21px. The test checks the
    style rule, not the rendered size.
 
+2. **The focused Allow and Sign in buttons looked the same as unfocused ones (focus visible).** The stylesheet left
+   the focus ring to the browser. Chromium's ring is dark on the inside and white on the outside, so on the dark
+   primary buttons on the light page neither half showed (WCAG 2.4.7, and 1.4.11 for the ring's contrast). The
+   stylesheet now draws `:focus-visible` as a 2px ring in the page's text colour (#1a1a1a light, #eee dark), 2px clear
+   of the control. Test: `test/index.test.ts`, "draws its own focus ring". Checked in Chromium, light and dark: a
+   screenshot diff of each button and table region before and after Tab now changes about 500 pixels for every
+   control (the light Allow button changed about 200 before, all of it anti-aliasing at the corners), and the ring
+   around Disconnect isn't clipped by its scrolling table. Only Chromium was available, so Firefox and Safari weren't
+   looked at.
+
 ## Fault hunt (December 2026)
 
 Every route was fuzzed first with empty, wrong-typed, oversized and malformed input (JSON-RPC methods and params,
