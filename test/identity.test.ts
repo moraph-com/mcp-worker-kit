@@ -22,6 +22,9 @@ let fetches = 0;
 /** Simulates an Access outage: the JWKS endpoint answers 503. */
 let down = false;
 let lastSignal: AbortSignal | null | undefined;
+let lastRedirect: RequestInit['redirect'];
+/** When set, the JWKS endpoint answers with this instead of the key set. */
+let respond: (() => Response) | null = null;
 /** More keys served beside k1, for tests of keys that must be refused. */
 let extraKeys: JsonWebKey[] = [];
 
@@ -58,7 +61,9 @@ describe('Cloudflare Access sign-in', () => {
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
       fetches++;
       lastSignal = init?.signal;
+      lastRedirect = init?.redirect;
       assert.equal(String(input), `https://${TEAM}/cdn-cgi/access/certs`);
+      if (respond) return respond();
       if (down) return new Response('unavailable', { status: 503 });
       return new Response(JSON.stringify({ keys: [{ ...jwk, kid: 'k1' }, ...extraKeys] }));
     }) as typeof fetch;
@@ -70,12 +75,31 @@ describe('Cloudflare Access sign-in', () => {
     resetAccessKeys();
     fetches = 0;
     down = false;
+    respond = null;
     extraKeys = [];
   });
 
   it('accepts a valid token and caches the keys', async () => {
     assert.equal((await verifyAccessJwt(await sign(good()), env))?.sub, 'user-1');
     assert.ok(await verifyAccessJwt(await sign(good()), env));
+    assert.equal(fetches, 1);
+  });
+
+  // A misbehaving or hijacked endpoint mustn't make every isolate read an unbounded body during sign-in.
+  it('Access refuses a key set over 64 KB', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const big = JSON.stringify({ keys: [{ ...jwk, kid: 'k1' }], pad: 'x'.repeat(64 * 1024) });
+    respond = () => new Response(big);
+    await assert.rejects(verifyAccessJwt(await sign(good()), env), IdentityUnavailableError);
+    assert.match(String(logged.mock.calls[0].arguments[0]), /over 65536 bytes/);
+  });
+
+  // A redirect could send the key fetch somewhere else: it is an error, never followed.
+  it("Access doesn't follow a redirect for its key set", async (t) => {
+    t.mock.method(console, 'error', () => {});
+    respond = () => new Response(null, { status: 302, headers: { location: 'https://evil.example/certs' } });
+    await assert.rejects(verifyAccessJwt(await sign(good()), env), IdentityUnavailableError);
+    assert.equal(lastRedirect, 'manual');
     assert.equal(fetches, 1);
   });
 
