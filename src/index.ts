@@ -22,7 +22,7 @@ import { PROMPTS } from './prompts/index.ts';
 import { RESOURCE_TEMPLATES, RESOURCES } from './resources/index.ts';
 import { TOOLS } from './tools/index.ts';
 import { SERVER } from './config.ts';
-import { CORS, esc, json, network, page } from './util.ts';
+import { CORS, esc, json, network, page, table } from './util.ts';
 
 /** Routes that take no credentials, so the optional rate limiter applies to them. */
 const ANONYMOUS = new Set([
@@ -183,8 +183,8 @@ function infoPage(url: URL): Promise<Response> {
 <h2>Connect</h2>
 <p><strong>Signed in:</strong> add a remote MCP server (custom connector) with the address <code>${esc(o)}/mcp</code>. Your assistant opens a sign-in page and you choose what it may do. Claude Code: <code>claude mcp add --transport http ${esc(SERVER.name)} ${esc(o)}/mcp</code></p>
 <p><strong>Public tools only:</strong> <code>${esc(o)}/public</code></p>
-<h2>Tools</h2><table><thead><tr><th>Tool</th><th>Who</th><th>What</th></tr></thead><tbody>${rows}</tbody></table>
-${resources ? `<h2>Resources</h2><p>Information your assistant can read by its address.</p><table><thead><tr><th>Address</th><th>Who</th><th>What</th></tr></thead><tbody>${resources}</tbody></table>\n` : ''}${prompts ? `<h2>Prompts</h2><p>Ready-made requests you can pick in your assistant.</p><table><thead><tr><th>Prompt</th><th>Who</th><th>What</th></tr></thead><tbody>${prompts}</tbody></table>\n` : ''}<h2>Safety</h2><ul><li>Sign-in uses your existing account. Nothing here asks for a password.</li>
+<h2>Tools</h2>${table('Tools', '<th>Tool</th><th>Who</th><th>What</th>', rows)}
+${resources ? `<h2>Resources</h2><p>Information your assistant can read by its address.</p>${table('Resources', '<th>Address</th><th>Who</th><th>What</th>', resources)}\n` : ''}${prompts ? `<h2>Prompts</h2><p>Ready-made requests you can pick in your assistant.</p>${table('Prompts', '<th>Prompt</th><th>Who</th><th>What</th>', prompts)}\n` : ''}<h2>Safety</h2><ul><li>Sign-in uses your existing account. Nothing here asks for a password.</li>
 <li>Assistants read, and, only if you allow it, take everyday actions. Approvals, access changes and payments stay on the service’s own site.</li>
 <li>Every tool call is recorded (never its contents). End a connection at any time from your assistant, or on <a href="${oauth.CONNECTIONS_PATH}">your connections page</a>.</li></ul>`,
   ).then((r) => {

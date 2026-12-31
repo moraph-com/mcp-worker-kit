@@ -516,6 +516,27 @@ describe('revocation (RFC 7009)', () => {
     assert.equal((await mcp(k, '/mcp', 'ping', {}, t.access_token)).status, 401);
   });
 
+  // A body that couldn't be read was answered 401 invalid_client "Unknown client.", for a client whose id was fine.
+  it('says a body it can’t read is a bad request, not an unknown client, and revokes nothing', async () => {
+    const k = setup();
+    const t = await connect(k);
+    for (const init of [
+      { headers: { 'content-type': 'application/json' }, body: `{"client_id":"${t.clientId}","token":` },
+      { headers: { 'content-type': 'application/json' }, body: JSON.stringify([t.clientId]) },
+      {
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        body: `client_id=${t.clientId}&token=${t.refresh_token}&pad=${'x'.repeat(17 * 1024)}`,
+      },
+    ]) {
+      const res = await k.call('/oauth/revoke', { method: 'POST', ...init });
+      assert.equal(res.status, 400);
+      const body = (await res.json()) as { error: string; error_description: string };
+      assert.equal(body.error, 'invalid_request');
+      assert.match(body.error_description, /under 16 KB/);
+    }
+    assert.equal((await mcp(k, '/mcp', 'ping', {}, t.access_token)).status, 200);
+  });
+
   it('stops a disabled person at once', async () => {
     const k = setup();
     const t = await connect(k);

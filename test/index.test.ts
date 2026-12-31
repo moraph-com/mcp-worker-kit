@@ -8,7 +8,8 @@ import { PROMPTS } from '../src/prompts/index.ts';
 import { RESOURCE_TEMPLATES, RESOURCES } from '../src/resources/index.ts';
 import { TOOLS } from '../src/tools/index.ts';
 import { esc } from '../src/util.ts';
-import { setup } from './helpers.ts';
+import { CONNECTIONS_PATH } from '../src/oauth.ts';
+import { connect, devLogin, setup } from './helpers.ts';
 
 describe('basic routes', () => {
   it('GET / lists every tool, escaped, with a public cache header', async () => {
@@ -50,6 +51,26 @@ describe('basic routes', () => {
     }
     assert.match(html, /<code>find_notes<\/code><\/td><td>Anyone</);
     assert.match(html, /<code>review_my_notes<\/code><\/td><td>Signed in</);
+  });
+
+  it('every table scrolls in its own labelled region, so a narrow screen never scrolls the page sideways', async () => {
+    // WCAG 1.4.10 Reflow: at 320 CSS pixels the info page was 431px wide and the connections page 484px, with the
+    // Disconnect buttons off-screen. A table now sits in a focusable, labelled region that scrolls by itself, and is
+    // the containing block of the visually hidden column labels, so they can't widen the page either.
+    const k = setup();
+    await connect(k);
+    const session = await devLogin(k);
+    const pages = [
+      await (await k.call('/')).text(),
+      await (await k.call(CONNECTIONS_PATH, { headers: { cookie: session } })).text(),
+    ];
+    for (const html of pages) {
+      const tables = html.match(/<table>/g) ?? [];
+      assert.ok(tables.length > 0);
+      const wrapped = html.match(/<div class="table" role="region" aria-label="[^"]+" tabindex="0"><table>/g) ?? [];
+      assert.equal(wrapped.length, tables.length);
+      assert.match(html, /\.table\{overflow-x:auto;max-width:100%;position:relative\}/);
+    }
   });
 
   it('robots.txt is plain text and disallows all but /', async () => {

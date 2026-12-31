@@ -272,13 +272,18 @@ const devProvider: IdentityProvider = {
       const f = await readUrlEncoded(request, MAX_FORM);
       if (!f) return page('Sign in', '<h1>That form was too large</h1>', 413);
       const name = clean(f.get('name'), 60);
-      if (!name)
+      if (!/[\p{L}\p{N}]/u.test(name))
         return page(
           'Sign in',
-          `<h1>Enter a name</h1><p><a href="/dev/login?next=${esc(encodeURIComponent(next))}">Back</a></p>`,
+          `<h1>Enter a name</h1><p>It needs at least one letter or digit.</p><p><a href="/dev/login?next=${esc(encodeURIComponent(next))}">Back</a></p>`,
           400,
         );
-      const id = `dev:${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+      // Letters and digits in any script make the id, so "Иван" and "Анна" are two people. Only a-z and 0-9 used to
+      // count, which made every name without them the same account (dev:-), signed in without a word.
+      const id = `dev:${name
+        .normalize('NFKC')
+        .toLowerCase()
+        .replace(/[^\p{L}\p{N}]+/gu, '-')}`;
       const roles = f.get('admin') === '1' ? ['admin'] : [];
       const token = randomId(32);
       await env.DB.batch([
