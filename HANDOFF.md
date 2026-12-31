@@ -17,6 +17,15 @@ sign-in, error) was rendered from the test harness and checked in Chromium at 32
    dark mode", which reads the served stylesheet and computes both ratios. Checked by tabbing in Chromium, light and
    dark; other browsers' rings were not looked at, but this rule replaces them.
 
+2. **Errors and results had the title of the page that works (labels).** The title is the first thing a screen reader
+   says on a new page. The development sign-in's three errors were titled "Sign in", the connections page's errors
+   "Your connections", and so was the page after Disconnect. Its result sits in a `role="status"`, which is not
+   announced when it is already there on load. So a failure or a disconnect opened as the plain page (WCAG 2.4.2,
+   4.1.3). The errors are now titled "Can’t sign in" and "Can’t show your connections", and after a disconnect the
+   title is "Disconnected – Your connections" or "Already ended – Your connections". Test:
+   `test/connections.test.ts`, "titles each result and error page by what happened". Not checked with a real screen
+   reader.
+
 ## Fault hunt (December 2026)
 
 Every route was fuzzed first with empty, wrong-typed, oversized and malformed input (JSON-RPC methods and params,

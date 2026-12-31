@@ -629,7 +629,7 @@ export const CONNECTIONS_PATH = '/oauth/continue/connections';
 export async function connectionsPage(request: Request, env: Env, url: URL, idp: IdentityProvider): Promise<Response> {
   if (request.method !== 'GET' && request.method !== 'POST') return methodNotAllowed('GET, POST');
   const problem = (msg: string, status: number) =>
-    page('Your connections', `<h1>Your connections can’t be shown</h1><p>${esc(msg)}</p>`, status);
+    page('Can’t show your connections', `<h1>Your connections can’t be shown</h1><p>${esc(msg)}</p>`, status);
   let user: User | null;
   try {
     user = await idp.currentUser(request, env, url);
@@ -654,7 +654,10 @@ export async function connectionsPage(request: Request, env: Env, url: URL, idp:
 
   // After a disconnect the page shows the result directly (no redirect with a ?result in the address, which anyone
   // could link to). Reloading sends the form again, which only finds the connection already ended.
+  // The result is in the title too. This is a freshly loaded page, and a screen reader doesn't announce a role="status"
+  // that is already there on load: the title is what it says first (WCAG 2.4.2, 4.1.3).
   let notice = '';
+  let title = 'Your connections';
   if (request.method === 'POST') {
     if (!sameOrigin(request)) return problem('This request didn’t come from this page.', 403);
     const f = await readUrlEncoded(request, MAX_FORM);
@@ -673,6 +676,7 @@ export async function connectionsPage(request: Request, env: Env, url: URL, idp:
     notice = own
       ? '<p role="status">Disconnected. That assistant can no longer use your account.</p>'
       : '<p role="status">That connection had already ended.</p>';
+    title = `${own ? 'Disconnected' : 'Already ended'} – Your connections`;
   }
 
   const list = await liveConnections(env, user.id);
@@ -687,7 +691,7 @@ export async function connectionsPage(request: Request, env: Env, url: URL, idp:
     )
     .join('');
   return page(
-    'Your connections',
+    title,
     `<p class="small">${esc(SERVER.title)}</p><h1>Assistants connected to your account</h1>
 <p>Signed in as <strong>${esc(user.name)}</strong>${user.email && user.email !== user.name ? ` (${esc(user.email)})` : ''}.${idp.logoutUrl ? ` <a href="${esc(idp.logoutUrl(CONNECTIONS_PATH))}">Not you?</a>` : ''}</p>
 ${notice}${
