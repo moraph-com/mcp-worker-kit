@@ -29,6 +29,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 - Tool names over 64 characters are refused at startup instead of being cut short in the audit trail. Tools, prompts
   and resources share one name rule (`src/names.ts`), with the audit trail's 64-character limit beside it.
+- `POST /oauth/revoke` answers an unreadable body (not JSON, not an object, over 16 KB) with `400 invalid_request`
+  instead of `401 invalid_client` "Unknown client.".
 
 ## [0.7.0] - 2026-12-20
 

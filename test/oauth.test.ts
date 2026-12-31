@@ -516,6 +516,25 @@ describe('revocation (RFC 7009)', () => {
     assert.equal((await mcp(k, '/mcp', 'ping', {}, t.access_token)).status, 401);
   });
 
+  it('says the request is malformed, not that the client is unknown, when the body is unreadable', async () => {
+    const k = setup();
+    const t = await connect(k);
+    const post = (body: string, type = 'application/json') =>
+      k.call('/oauth/revoke', { method: 'POST', headers: { 'content-type': type }, body });
+    for (const r of [
+      await post('{not json'),
+      await post('[1,2]'),
+      await post(`client_id=${t.clientId}&token=${'x'.repeat(20_000)}`, 'application/x-www-form-urlencoded'),
+    ]) {
+      assert.equal(r.status, 400);
+      const body = (await r.json()) as { error: string; error_description: string };
+      assert.equal(body.error, 'invalid_request');
+      assert.match(body.error_description, /16 KB/);
+    }
+    // Nothing was revoked.
+    assert.equal((await mcp(k, '/mcp', 'ping', {}, t.access_token)).status, 200);
+  });
+
   it('stops a disabled person at once', async () => {
     const k = setup();
     const t = await connect(k);

@@ -1158,8 +1158,11 @@ export async function revokeGrant(env: Env, grantId: string, by: string): Promis
 export async function revoke(request: Request, env: Env): Promise<Response> {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   const f = await readForm(request);
-  const { client, basic } = f ? await clientAuth(request, env, f) : { client: null, basic: false };
-  if (!f || !client)
+  // A body that can't be read is the request's fault, not the client's (RFC 7009 §2.2.1 points to RFC 6749 §5.2's
+  // invalid_request). It used to be answered "Unknown client", sending the developer after the wrong problem.
+  if (!f) return oauthError('invalid_request', 'Send application/x-www-form-urlencoded parameters, under 16 KB.');
+  const { client, basic } = await clientAuth(request, env, f);
+  if (!client)
     return oauthError(
       'invalid_client',
       'Unknown client.',
