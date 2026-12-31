@@ -22,11 +22,11 @@ let fetches = 0;
 /** Simulates an Access outage: the JWKS endpoint answers 503. */
 let down = false;
 let lastSignal: AbortSignal | null | undefined;
+/** More keys served beside k1, for tests of keys that must be refused. */
+let extraKeys: JsonWebKey[] = [];
 let lastRedirect: RequestInit['redirect'];
 /** When set, the JWKS endpoint answers with this instead of the key set. */
 let respond: (() => Response) | null = null;
-/** More keys served beside k1, for tests of keys that must be refused. */
-let extraKeys: JsonWebKey[] = [];
 
 async function sign(
   claims: Record<string, unknown>,
@@ -75,8 +75,8 @@ describe('Cloudflare Access sign-in', () => {
     resetAccessKeys();
     fetches = 0;
     down = false;
-    respond = null;
     extraKeys = [];
+    respond = null;
   });
 
   it('accepts a valid token and caches the keys', async () => {

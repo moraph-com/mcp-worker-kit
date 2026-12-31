@@ -104,7 +104,7 @@ export const AUDIT_DAYS = 395;
 /** Registered clients that have no connection are removed after this many days. */
 export const UNUSED_CLIENT_DAYS = 30;
 
-// ---------------------------------------------------------------- sign-in (`src/identity.ts`, `src/oidc.ts`)
+// ---------------------------------------------------------------- sign-in (`src/identity.ts`, `src/oidc.ts`, `src/keyset.ts`, `src/jwt.ts`)
 /** How long the person has to finish signing in at an OpenID Connect provider (`src/oidc.ts`). */
 export const LOGIN_MINUTES = 10;
 /**
