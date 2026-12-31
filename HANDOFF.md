@@ -26,6 +26,8 @@ labels, names, headings and text contrast already pass. The defects below were f
    around Disconnect isn't clipped by its scrolling table. Only Chromium was available, so Firefox and Safari weren't
    looked at.
 
+No third defect was found in labels, focus or contrast, so this pass stops at two.
+
 ## Fault hunt (December 2026)
 
 Every route was fuzzed first with empty, wrong-typed, oversized and malformed input (JSON-RPC methods and params,
