@@ -382,7 +382,7 @@ same issuer. `ADMIN_EMAILS` gives the `admin` role, but only for an email the pr
 your directory), and your own `IdentityProvider` if you need an admin role. The consent screen offers "Not you?"
 to sign out. `OIDC_SCOPES` changes the scopes asked for (default `openid email profile`). As with Access, the provider
 is only asked at sign-in, so `GRANT_MAX_DAYS` bounds how long a connection outlives a removal there; `users.disabled_at`
-cuts someone off at once.
+cuts someone off at once. Changing `OIDC_ISSUER` ends the connections made under the previous issuer.
 
 To use something else, such as your app's session cookie, implement the interface and return it from
 `providerFor()`:

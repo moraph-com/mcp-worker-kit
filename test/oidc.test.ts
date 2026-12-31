@@ -697,6 +697,23 @@ describe('OpenID Connect allowlist and edge cases', () => {
     assert.equal(id, `oidc:${hash.slice(0, 8)}:u-42`);
   });
 
+  it('stops vouching for people of the previous issuer when OIDC_ISSUER changes', async () => {
+    const k = setup({ ...VARS, OIDC_ALLOWED_DOMAINS: '', OIDC_ALLOW_ANY_USER: '1' });
+    const { at, stateCookie } = await startSignIn(k);
+    const session = cookieOf(await callback(k, at.searchParams.get('state')!, stateCookie), '__Host-kit_oidc')!;
+    const id = k.rows("SELECT id FROM users WHERE id LIKE 'oidc:%'")[0].id as string;
+    const req = new Request(`${ORIGIN}/`, { headers: { cookie: session } });
+    assert.ok(await oidcProvider.lookupUser!(id, k.env));
+    // A trailing slash on the setting is the same issuer.
+    const same = { ...k.env, OIDC_ISSUER: `${ISSUER}/` } as Env;
+    assert.ok(await oidcProvider.lookupUser!(id, same), 'the same issuer, written with a slash');
+    assert.ok(await oidcProvider.currentUser(req, same, new URL(ORIGIN)));
+    // The operator moves to another organisation's tenant, which admits anyone it signs in.
+    const moved = { ...k.env, OIDC_ISSUER: 'https://other-tenant.example' } as Env;
+    assert.equal(await oidcProvider.lookupUser!(id, moved), null, 'tool calls and refreshes');
+    assert.equal(await oidcProvider.currentUser(req, moved, new URL(ORIGIN)), null, 'the consent screen');
+  });
+
   it('after "Not you?", asks the provider to sign someone in afresh', async () => {
     const k = setup(VARS);
     const out = await k.call(`/oidc/logout?next=${encodeURIComponent('//evil.example')}`);

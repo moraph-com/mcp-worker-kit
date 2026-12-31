@@ -29,6 +29,18 @@ tokens or personal data in log lines and the audit trail, and what is left behin
    and "gives no admin role to a Kelvin-sign look-alike of an address in ADMIN_EMAILS". Not proven: which real
    providers let someone verify such an address; the fix doesn't depend on it.
 
+3. **People of a previous OpenID Connect issuer stayed connected (authorization between organisations).** User ids
+   carry the issuer (`oidc:<hash of the issuer>:<sub>`), but the session check and `lookupUser` looked only at the
+   `oidc:` prefix. An operator who moved `OIDC_ISSUER` to another organisation's tenant, often with
+   `OIDC_ALLOW_ANY_USER=1` because the tenant is the only limit, left every connection and consent-screen session of
+   the previous tenant working, for up to `GRANT_MAX_DAYS`. Now both accept only ids of the issuer configured now
+   (with or without a trailing slash, as discovery may name it). Test: `test/oidc.test.ts`, "stops vouching for
+   people of the previous issuer when OIDC_ISSUER changes".
+
+No log line was found to carry a token or personal data: every `console.error` was read, and the provider errors keep
+only the OAuth error code, never `error_description`. Sign-out (`/oidc/logout`, `/dev/logout`) already deletes the
+session row as well as the cookie. This pass stops at three.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development

@@ -209,6 +209,16 @@ const allowListSet = (env: Env) =>
 /** A provider-scoped user id: `sub` is unique only within one issuer (OpenID Connect Core §2), so the issuer is in it. */
 const userId = async (issuer: string, sub: string) => `oidc:${(await sha256(issuer)).slice(0, 8)}:${sub}`;
 
+/**
+ * Whether `id` was made by this provider for the issuer configured now. The id carries the issuer as the discovery
+ * document names it, which may end in a slash, so both spellings count. People of an earlier `OIDC_ISSUER` (another
+ * organisation's tenant, say) are not vouched for: a connection or a session they made ends at its next use.
+ */
+const ownId = async (id: string, env: Env): Promise<boolean> => {
+  const issuer = issuerOf(env);
+  return (await Promise.all([issuer, `${issuer}/`].map((i) => userId(i, '')))).some((prefix) => id.startsWith(prefix));
+};
+
 const callbackUrl = (url: URL) => `${url.origin}/oidc/callback`;
 /** Callback errors that are the person's to resolve: they said no, or must sign in or choose an account first. */
 const PERSON_ERRORS = new Set([
@@ -239,16 +249,18 @@ export const oidcProvider: IdentityProvider = {
       await sha256(token),
       sqlTime(Date.now()),
     );
-    // Only this provider's users, and only while the allowlist still admits them.
-    if (!row || !row.id.startsWith('oidc:') || !allowed(row.email, env)) return null;
+    // Only this provider's users, of the issuer configured now, and only while the allowlist still admits them.
+    if (!row || !(await ownId(row.id, env)) || !allowed(row.email, env)) return null;
     return { id: row.id, name: row.name, email: row.email, roles: adminRoles(row.email, env) };
   },
   loginUrl: (next) => `/oidc/login?next=${encodeURIComponent(next)}`,
   logoutUrl: (next) => `/oidc/logout?next=${encodeURIComponent(next)}`,
   // On every tool call and refresh: the users table decides (disabled_at), the allowlist must still admit the person,
-  // and roles follow ADMIN_EMAILS as it is now. Connections made under another provider end when this one takes over.
+  // and roles follow ADMIN_EMAILS as it is now. Connections made under another provider, or under another issuer, end
+  // when this one takes over: an id used to need only the oidc: prefix, so a switch to another organisation's tenant
+  // left the previous tenant's people connected for up to GRANT_MAX_DAYS.
   async lookupUser(id, env) {
-    if (!id.startsWith('oidc:')) return null;
+    if (!(await ownId(id, env))) return null;
     const u = await one<{ id: string; name: string; email: string | null }>(
       env,
       'SELECT id, name, email FROM users WHERE id = ? AND disabled_at IS NULL',
