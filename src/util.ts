@@ -295,7 +295,10 @@ export const json = (body: unknown, status = 200, extra: Record<string, string> 
 // The focus ring is set here rather than left to the browser. Chromium's default ring is near-black (#101010), which
 // on the dark page (#151515) is about 1:1, so keyboard users lost track of focus in dark mode (WCAG 2.4.7, 1.4.11).
 // It is the text colour of each scheme, 2px wide and offset so it never sits on a button's own fill.
-const STYLE = `body{font:100%/1.5 system-ui,sans-serif;margin:0;background:#fafafa;color:#1a1a1a}main{max-width:36rem;margin:3rem auto;padding:0 1rem}
+//
+// `color-scheme` tells the browser the page has a dark scheme too, so the controls it draws itself (text fields,
+// checkboxes, scrollbars) follow it. Without it they stayed bright white on the dark page.
+const STYLE = `:root{color-scheme:light dark}body{font:100%/1.5 system-ui,sans-serif;margin:0;background:#fafafa;color:#1a1a1a}main{max-width:36rem;margin:3rem auto;padding:0 1rem}
 h1{font-size:1.5rem;line-height:1.25}code{font:0.9em ui-monospace,monospace;background:#eee;padding:0.1em 0.3em;border-radius:3px}
 button,input[type=text]{font:inherit;padding:0.5rem 0.9rem;border-radius:6px;border:1px solid #888}button{background:#1a1a1a;color:#fff;cursor:pointer}
 button.ghost{background:transparent;color:inherit}.small{font-size:0.875rem;color:#555}table{border-collapse:collapse}td,th{padding:0.3rem 0.6rem;border-bottom:1px solid #ddd;text-align:left}

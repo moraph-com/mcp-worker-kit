@@ -108,6 +108,14 @@ describe('basic routes', () => {
     assert.ok(ratio(ringDark, bg(dark)) >= 3, `dark ${ratio(ringDark, bg(dark))}`);
   });
 
+  it('tells the browser the pages have a dark scheme, so form controls and scrollbars turn dark too', async () => {
+    // Without `color-scheme`, Chromium drew the development sign-in's Name field and every checkbox as bright white
+    // boxes (#ffffff) on the dark page (#151515), and the tables' scrollbars stayed light.
+    const css = /<style>([^<]*)<\/style>/.exec(await (await setup().call('/')).text())![1];
+    const [light] = css.split('@media (prefers-color-scheme:dark)');
+    assert.match(light, /:root\{color-scheme:light dark\}/);
+  });
+
   it('robots.txt is plain text and disallows all but /', async () => {
     const res = await setup().call('/robots.txt');
     assert.equal(res.status, 200);

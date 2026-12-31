@@ -15,6 +15,18 @@ each page tells a screen reader first and by looking at the form controls in dar
    heading. Test: `test/oauth.test.ts`, "titles the consent screen with the question it asks, naming the assistant".
    Not checked with a real screen reader.
 
+2. **Form controls stayed bright white in dark mode (contrast, dark mode).** The stylesheet switched the page to dark
+   but never declared `color-scheme`, so Chromium drew the development sign-in's Name field (#ffffff with black text)
+   and every checkbox, such as the consent screen's "Also allow it to…", in light colours on the #151515 page, and the
+   tables' scrollbars stayed light. The stylesheet now sets `:root{color-scheme:light dark}`: in dark mode the field is
+   #3b3b3b with white text, its #888 border still 5.3:1 against the page; light mode is unchanged. Test:
+   `test/index.test.ts`, "tells the browser the pages have a dark scheme". Checked in Chromium, light and dark, 320px
+   and 1200px; the test checks the style rule, not the rendering. Firefox and Safari were not looked at.
+
+No third defect was found, so this pass stops at two. Not checked: iOS Dynamic Type (text follows the browser's
+default size, but not the system text size, which on iOS Safari only `font: -apple-system-body` would pick up), and a
+real VoiceOver or TalkBack session.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development
