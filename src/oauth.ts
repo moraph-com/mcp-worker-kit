@@ -82,6 +82,7 @@ import {
   sameOrigin,
   sha256,
   sqlTime,
+  table,
 } from './util.ts';
 
 /** Every scope the server knows, in the order the metadata lists them. */
@@ -691,7 +692,7 @@ export async function connectionsPage(request: Request, env: Env, url: URL, idp:
 <p>Signed in as <strong>${esc(user.name)}</strong>${user.email && user.email !== user.name ? ` (${esc(user.email)})` : ''}.${idp.logoutUrl ? ` <a href="${esc(idp.logoutUrl(CONNECTIONS_PATH))}">Not you?</a>` : ''}</p>
 ${notice}${
       list.length
-        ? `<table><thead><tr><th>Assistant</th><th>Access</th><th>Connected</th><th>Last used</th><th><span class="visually-hidden">Action</span></th></tr></thead><tbody>${rows}</tbody></table>
+        ? `${table('Your connections', '<th>Assistant</th><th>Access</th><th>Connected</th><th>Last used</th><th><span class="visually-hidden">Action</span></th>', rows)}
 <p class="small">Disconnecting ends that connection at once. The assistant would have to ask you again to reconnect.</p>`
         : '<p>No assistant is connected to your account.</p>'
     }`,

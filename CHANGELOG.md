@@ -27,6 +27,9 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- On a narrow screen (320 CSS pixels) the info page at `/` and the connections page no longer scroll sideways. Their
+  tables were wider than the screen, so the whole page scrolled and the Disconnect buttons were off-screen (WCAG 1.4.10
+  Reflow). Each table now scrolls in its own labelled region, which can be focused to scroll it from the keyboard.
 - Tool names over 64 characters are refused at startup instead of being cut short in the audit trail. Tools, prompts
   and resources share one name rule (`src/names.ts`), with the audit trail's 64-character limit beside it.
 
