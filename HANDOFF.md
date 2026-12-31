@@ -142,3 +142,18 @@ defects below were found by reading each route's error answers and log lines.
 Not fixed, and already failing on the default branch before this work: `npm run lint` stops at
 `scripts/unused-exports.ts`, which flags `MIN_RSA_BITS` and `decodeJson` in `src/jwt.ts` (exported, used only in
 that file). ESLint itself passes. Drop the two `export` keywords to make `npm run check` pass again.
+
+## Fault hunt, fourth pass (December 2026)
+
+Each route's error answers and log lines were read again, against what earlier passes fixed for one path and not the
+other.
+
+1. **A refused OpenID Connect ID token said nothing about why (silent failure).** `/oidc/callback` logged a bare
+   `OIDC ID token refused` and told the person to go back and try again, whatever the check. A wrong `OIDC_CLIENT_ID`
+   (the token's `aud` or `azp` names another client) fails every sign-in the same way, so the retry never worked and
+   the administrator had no line to go on: the same fault an earlier pass fixed for Cloudflare Access. The log line now
+   carries `check`, naming the check that failed (the signature, key or expiry; `iss`; `aud`; `azp`; `iat`; `nonce`;
+   `sub`), never the token or any claim. A refusal caused by a setting (`iss`, `aud`, `azp`) gets a 502 saying that
+   trying again won't help and the administrator must fix the setup; the rest keep the 401 "try again". Test:
+   `test/oidc.test.ts`, "refuses an ID token with …, and logs which check refused it" (14 cases). The signature, key and
+   expiry checks are still one reason, for the reason given above for Access. Not proven against a real provider.

@@ -209,31 +209,53 @@ describe('OpenID Connect sign-in', () => {
     assert.equal((await callback(k, state, stateCookie)).status, 400, 'a state works once');
   });
 
-  for (const [what, change, setHeader] of [
-    ['a wrong nonce', { nonce: 'other' }],
-    ['another audience', { aud: 'someone-else' }],
-    ['several audiences without azp', { aud: [CLIENT, 'other'] }],
-    ['another issuer', { iss: 'https://evil.example' }],
-    ['an expired token', { exp: Math.floor(Date.now() / 1000) - 3600 }],
-    ['no subject', { sub: '' }],
-    ['a future nbf', { nbf: Math.floor(Date.now() / 1000) + 3600 }],
-    ['no iat', { iat: undefined }],
-    ['a future iat', { iat: Math.floor(Date.now() / 1000) + 3600 }],
-    ['an azp naming another client', { azp: 'other' }],
-    ['a crit header', {}, { alg: 'RS256', kid: 'k1', crit: ['exp'] }],
-    ['alg none', {}, { alg: 'none', kid: 'k1' }],
-    ['HS256', {}, { alg: 'HS256', kid: 'k1' }],
-    ['an unknown key', {}, { alg: 'RS256', kid: 'k9' }],
-  ] as [string, Record<string, unknown>, Record<string, unknown>?][])
-    it(`refuses an ID token with ${what}`, async () => {
-      const k = setup(VARS);
-      const { at, stateCookie } = await startSignIn(k);
-      override = change;
-      if (setHeader) header = setHeader;
-      const back = await callback(k, at.searchParams.get('state')!, stateCookie);
-      assert.equal(back.status, 401, what);
-      assert.equal(cookieOf(back, '__Host-kit_oidc'), undefined);
-      assert.equal(k.rows('SELECT * FROM oidc_sessions').length, 0);
+  // Each refusal is logged with the check that failed (never the token or its claims). One that a setting causes
+  // (iss, aud, azp) fails every sign-in alike, so the person is sent to the administrator rather than round again.
+  const SIG = 'the signature, key or expiry';
+  for (const [what, change, check, setHeader] of [
+    ['a wrong nonce', { nonce: 'other' }, 'nonce'],
+    ['another audience', { aud: 'someone-else' }, 'aud'],
+    ['several audiences without azp', { aud: [CLIENT, 'other'] }, 'azp'],
+    ['another issuer', { iss: 'https://evil.example' }, 'iss'],
+    ['an expired token', { exp: Math.floor(Date.now() / 1000) - 3600 }, SIG],
+    ['no subject', { sub: '' }, 'sub'],
+    ['a future nbf', { nbf: Math.floor(Date.now() / 1000) + 3600 }, SIG],
+    ['no iat', { iat: undefined }, 'iat'],
+    ['a future iat', { iat: Math.floor(Date.now() / 1000) + 3600 }, 'iat'],
+    ['an azp naming another client', { azp: 'other' }, 'azp'],
+    ['a crit header', {}, SIG, { alg: 'RS256', kid: 'k1', crit: ['exp'] }],
+    ['alg none', {}, SIG, { alg: 'none', kid: 'k1' }],
+    ['HS256', {}, SIG, { alg: 'HS256', kid: 'k1' }],
+    ['an unknown key', {}, SIG, { alg: 'RS256', kid: 'k9' }],
+  ] as [string, Record<string, unknown>, string, Record<string, unknown>?][])
+    it(`refuses an ID token with ${what}, and logs which check refused it`, async () => {
+      const quiet = console.error;
+      const logged: string[] = [];
+      console.error = (m: string) => void logged.push(String(m));
+      try {
+        const k = setup(VARS);
+        const { at, stateCookie } = await startSignIn(k);
+        override = change;
+        if (setHeader) header = setHeader;
+        const back = await callback(k, at.searchParams.get('state')!, stateCookie);
+        const setupFault = ['iss', 'aud', 'azp'].includes(check);
+        assert.equal(back.status, setupFault ? 502 : 401, what);
+        const text = await back.text();
+        if (setupFault) {
+          assert.match(text, /administrator/);
+          assert.match(text, /trying again won’t help/);
+        } else assert.match(text, /Go back to your assistant and try again\./);
+        assert.equal(cookieOf(back, '__Host-kit_oidc'), undefined);
+        assert.equal(k.rows('SELECT * FROM oidc_sessions').length, 0);
+        const line = logged.map((l) => JSON.parse(l) as { msg: string; check?: string }).find((l) => l.check);
+        assert.equal(line?.msg, 'OIDC ID token refused');
+        assert.ok(line?.check?.startsWith(check), line?.check);
+        const all = logged.join('\n');
+        for (const secret of ['Grace', 'u-42', 'evil.example', 'someone-else', sent.nonce])
+          assert.ok(!all.includes(secret), `the log names nothing from the token (${secret})`);
+      } finally {
+        console.error = quiet;
+      }
     });
 
   it('tells a refusal from a setup fault or an outage at the provider, and logs only the code', async () => {

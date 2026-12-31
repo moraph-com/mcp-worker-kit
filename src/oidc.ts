@@ -142,7 +142,7 @@ async function signingKey(jwksUri: string, kid: string | undefined): Promise<Jwk
 }
 
 /**
- * Verifies an ID token (OpenID Connect Core §3.1.3.7) and returns its claims, or null if it isn't valid.
+ * Verifies an ID token (OpenID Connect Core §3.1.3.7) and returns its claims, or which check refused it.
  *
  * 1. **Header, key, signature, `exp` and `nbf`:** {@link verifyRs256}, the check Cloudflare Access sign-in uses too
  *    (RS256 only, no `crit`, an RSA signing key of at least 2048 bits, the signature before any claim).
@@ -150,6 +150,9 @@ async function signingKey(jwksUri: string, kid: string | undefined): Promise<Jwk
  * 3. **The claims:** `iss` is the issuer; `aud` contains the client id, and if it names anyone else too, `azp` is the
  *    client id; `exp` hasn't passed, `nbf` has, and `iat` isn't in the future (each with leeway); `nonce` is the one
  *    sent; `sub` is present.
+ *
+ * A refusal names the check and, where one is to blame, the setting (`setup: true` for those), never anything from the
+ * token, so it can be logged. It used to be a bare null, logged as `OIDC ID token refused` and nothing else.
  *
  * @throws {IdentityUnavailableError} When the keys can't be fetched: couldn't check is not the same as invalid.
  */
@@ -159,19 +162,21 @@ async function verifyIdToken(
   doc: Discovery,
   nonce: string,
   now = Date.now(),
-): Promise<Record<string, unknown> | null> {
+): Promise<{ claims: Record<string, unknown> } | { refused: string; setup?: true }> {
   const c = await verifyRs256(token, (kid) => signingKey(doc.jwks_uri, kid), now);
-  if (!c) return null;
+  if (!c) return { refused: "the signature, key or expiry: not signed by the provider's current keys, or expired" };
   const t = Math.floor(now / 1000);
   const aud: unknown[] = Array.isArray(c.aud) ? c.aud : [c.aud];
-  if (c.iss !== doc.issuer) return null;
-  if (!aud.includes(env.OIDC_CLIENT_ID)) return null;
-  if (aud.length > 1 && c.azp !== env.OIDC_CLIENT_ID) return null;
-  if (c.azp !== undefined && c.azp !== env.OIDC_CLIENT_ID) return null;
-  if (typeof c.iat !== 'number' || c.iat > t + SKEW_SECONDS) return null;
-  if (c.nonce !== nonce) return null;
-  if (typeof c.sub !== 'string' || !c.sub) return null;
-  return c;
+  if (c.iss !== doc.issuer) return { refused: 'iss: the token is from another issuer than OIDC_ISSUER', setup: true };
+  if (!aud.includes(env.OIDC_CLIENT_ID))
+    return { refused: 'aud: the token is for another client than OIDC_CLIENT_ID', setup: true };
+  if ((aud.length > 1 || c.azp !== undefined) && c.azp !== env.OIDC_CLIENT_ID)
+    return { refused: 'azp: the token was issued to another client than OIDC_CLIENT_ID', setup: true };
+  if (typeof c.iat !== 'number' || c.iat > t + SKEW_SECONDS)
+    return { refused: "iat: missing, or in the future (is the provider's clock right?)" };
+  if (c.nonce !== nonce) return { refused: 'nonce: not the one this sign-in sent' };
+  if (typeof c.sub !== 'string' || !c.sub) return { refused: 'sub: the token names nobody' };
+  return { claims: c };
 }
 
 /**
@@ -425,17 +430,26 @@ export const oidcProvider: IdentityProvider = {
       );
     }
     if (typeof tokens.id_token !== 'string') return failPage('Your organisation’s sign-in sent no ID token.', 502);
-    let claims: Record<string, unknown> | null;
+    let checked: Awaited<ReturnType<typeof verifyIdToken>>;
     try {
-      claims = await verifyIdToken(tokens.id_token, env, doc, login.nonce);
+      checked = await verifyIdToken(tokens.id_token, env, doc, login.nonce);
     } catch (e) {
       if (e instanceof IdentityUnavailableError) return unavailable();
       throw e;
     }
-    if (!claims) {
-      console.error(JSON.stringify({ msg: 'OIDC ID token refused' }));
-      return failPage('The sign-in couldn’t be verified. Go back to your assistant and try again.', 401);
+    if (!('claims' in checked)) {
+      // The check that failed is logged (never the token or its claims), so the administrator can tell a wrong
+      // OIDC_CLIENT_ID from a clock or key problem. A setting that doesn't match fails every sign-in alike, so the
+      // person isn't sent round again to try.
+      console.error(JSON.stringify({ msg: 'OIDC ID token refused', check: checked.refused }));
+      return checked.setup
+        ? failPage(
+            'Your organisation’s sign-in vouched for you, but not to this server, so trying again won’t help. Tell this server’s administrator: the sign-in setup needs fixing.',
+            502,
+          )
+        : failPage('The sign-in couldn’t be verified. Go back to your assistant and try again.', 401);
     }
+    const claims = checked.claims;
     // An email the provider hasn't verified is never trusted for ADMIN_EMAILS.
     const email =
       typeof claims.email === 'string' && claims.email_verified === true ? claims.email.toLowerCase() : null;
