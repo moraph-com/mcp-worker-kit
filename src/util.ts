@@ -291,23 +291,25 @@ export const json = (body: unknown, status = 200, extra: Record<string, string> 
 const STYLE = `body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#fafafa;color:#1a1a1a}main{max-width:36rem;margin:3rem auto;padding:0 1rem}
 h1{font-size:1.5rem;line-height:1.25}code{font:0.9em ui-monospace,monospace;background:#eee;padding:0.1em 0.3em;border-radius:3px}
 button,input[type=text]{font:inherit;padding:0.5rem 0.9rem;border-radius:6px;border:1px solid #888}button{background:#1a1a1a;color:#fff;cursor:pointer}
-button.ghost{background:transparent;color:inherit}.small{font-size:0.875rem;color:#555}table{border-collapse:collapse}.scroll{position:relative;max-width:100%;overflow-x:auto}td,th{padding:0.3rem 0.6rem;border-bottom:1px solid #ddd;text-align:left}
+button.ghost{background:transparent;color:inherit}.small{font-size:0.875rem;color:#555}table{border-collapse:collapse}td,th{padding:0.3rem 0.6rem;border-bottom:1px solid #ddd;text-align:left}
 .warn{border-left:4px solid #b45309;padding:0.25rem 0.75rem;background:#fef3c7}a{color:inherit}
+.table{overflow-x:auto;max-width:100%;position:relative}
 .visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (prefers-color-scheme:dark){body{background:#151515;color:#eee}code{background:#2a2a2a}button{background:#eee;color:#151515}.small{color:#aaa}td,th{border-color:#333}.warn{background:#3b2a07}}`;
-/**
- * A table (or other wide HTML) in a box that scrolls sideways on its own, so a narrow screen never scrolls the whole page
- * sideways (WCAG 2.2 SC 1.4.10, Reflow). The box can take keyboard focus and is named, so someone without a pointer can
- * scroll it too, and a screen reader says what it holds. The table inside keeps its table semantics, which
- * `display: block` on the table itself would lose in some browsers.
- *
- * @param label - Plain text naming the content. It is escaped here.
- * @param html - HTML. **The caller escapes every interpolated value.**
- */
-export const scroll = (label: string, html: string): string =>
-  `<div class="scroll" role="region" aria-label="${esc(label)}" tabindex="0">${html}</div>`;
-
 let styleHash: Promise<string> | null = null;
+
+/**
+ * A table that can't push the page sideways. On a narrow screen (320 CSS pixels, WCAG 1.4.10 Reflow) a table wider
+ * than the screen used to make the whole page scroll sideways, with the last column (the connections page's Disconnect
+ * buttons) off-screen. Now only the table scrolls, inside a region that is labelled for screen readers and can be
+ * focused, so it can be scrolled from the keyboard too.
+ *
+ * @param label - Plain text naming the table, such as "Tools". It is escaped here.
+ * @param head - The `<th>` cells, HTML. **The caller escapes every interpolated value with `esc`.**
+ * @param rows - The `<tr>` rows, HTML, escaped by the caller likewise.
+ */
+export const table = (label: string, head: string, rows: string): string =>
+  `<div class="table" role="region" aria-label="${esc(label)}" tabindex="0"><table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
 const b64 = (buf: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(buf)));
 
 /**

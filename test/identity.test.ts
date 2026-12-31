@@ -22,11 +22,11 @@ let fetches = 0;
 /** Simulates an Access outage: the JWKS endpoint answers 503. */
 let down = false;
 let lastSignal: AbortSignal | null | undefined;
+/** More keys served beside k1, for tests of keys that must be refused. */
+let extraKeys: JsonWebKey[] = [];
 let lastRedirect: RequestInit['redirect'];
 /** When set, the JWKS endpoint answers with this instead of the key set. */
 let respond: (() => Response) | null = null;
-/** More keys served beside k1, for tests of keys that must be refused. */
-let extraKeys: JsonWebKey[] = [];
 
 async function sign(
   claims: Record<string, unknown>,
@@ -75,8 +75,8 @@ describe('Cloudflare Access sign-in', () => {
     resetAccessKeys();
     fetches = 0;
     down = false;
-    respond = null;
     extraKeys = [];
+    respond = null;
   });
 
   it('accepts a valid token and caches the keys', async () => {
@@ -353,6 +353,26 @@ describe('development sign-in: sessions and limits', () => {
     assert.equal(k.rows('SELECT * FROM dev_sessions').length, 1);
     await k.call('/dev/logout', { headers: { cookie } });
     assert.equal(k.rows('SELECT * FROM dev_sessions').length, 0);
+  });
+  // Only a-z and 0-9 used to make the account id, so every name without them was the same account (dev:-): a second
+  // person signing in as "Анна" got the first one's notes and connections, without being told.
+  it('keeps people whose names use other scripts apart, and refuses a name with no letter or digit', async () => {
+    const k = setup();
+    const signIn = (name: string) =>
+      k.call('/dev/login?next=/', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', origin: 'http://localhost:8787' },
+        body: new URLSearchParams({ name }).toString(),
+      });
+    for (const name of ['Иван', 'Анна', '李雷', 'Alice']) assert.equal((await signIn(name)).status, 302);
+    assert.deepEqual(
+      k.rows('SELECT id, name FROM users ORDER BY id').map((u) => `${u.id} ${u.name}`),
+      ['dev:alice Alice', 'dev:анна Анна', 'dev:иван Иван', 'dev:李雷 李雷'],
+    );
+    const refused = await signIn('!!!');
+    assert.equal(refused.status, 400);
+    assert.match(await refused.text(), /at least one letter or digit/);
+    assert.equal(k.rows('SELECT * FROM users').length, 4);
   });
 });
 

@@ -27,12 +27,17 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- `/oauth/revoke` answers a body it can't read (broken JSON, a JSON array, over 16 KB) with 400 `invalid_request`, as
+  `/oauth/token` does. It answered 401 `invalid_client` "Unknown client.", for a client whose id was fine.
+- The development sign-in keeps people apart whatever script their names use. It built the account id from a-z and 0-9
+  only, so every name without them ("Иван", "Анна", "李雷") was one account, `dev:-`, and the second person to sign in
+  got the first one's notes and connections without being told. A name with no letter or digit is now refused with a
+  message saying so. Names in a-z and 0-9 keep the ids they had.
+- On a narrow screen (320 CSS pixels) the info page at `/` and the connections page no longer scroll sideways. Their
+  tables were wider than the screen, so the whole page scrolled and the Disconnect buttons were off-screen (WCAG 1.4.10
+  Reflow). Each table now scrolls in its own labelled region, which can be focused to scroll it from the keyboard.
 - Tool names over 64 characters are refused at startup instead of being cut short in the audit trail. Tools, prompts
   and resources share one name rule (`src/names.ts`), with the audit trail's 64-character limit beside it.
-- `POST /oauth/revoke` answers an unreadable body (not JSON, not an object, over 16 KB) with `400 invalid_request`
-  instead of `401 invalid_client` "Unknown client.".
-- On a narrow screen the home page and the connections page no longer scroll sideways: each table scrolls inside its
-  own box, which keyboard users can focus and scroll too.
 - A sign-in provider's key set with an entry that isn't an object (a `null`, a number) no longer makes every sign-in
   fail with a generic error: such entries are skipped.
 
