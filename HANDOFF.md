@@ -40,6 +40,15 @@ The defects below were found otherwise.
    `test/oidc.test.ts`, "OpenID Connect refusals from the provider". Not proven against a real provider; the codes
    are those of RFC 6749 §4.1.2.1 and OpenID Connect Core §3.1.2.6.
 
+2. **A refused Cloudflare Access sign-in looked like no sign-in at all (silent failure).** When Access passed a token
+   that this server refused (`ACCESS_AUD` copied from another Access application, the wrong `ACCESS_TEAM_DOMAIN`, an
+   expired token), the person was told they weren't signed in and nothing was logged. Each refusal now logs one line
+   naming the check that failed (`aud`, `iss`, `sub`, or the signature, key or expiry), never the token, its subject
+   or its email, and the consent and connections pages say the sign-in may have been refused and that the logs say
+   why. A request with no token at all still logs nothing. Test: `test/identity.test.ts`, "logs which check refused
+   an Access token, and nothing from the token". The signature, key and expiry checks are still reported as one
+   reason, because `verifyRs256` in `src/jwt.ts` is shared with OpenID Connect and answers only yes or no.
+
 Not fixed, and already failing on the default branch before this work: `npm run lint` stops at
 `scripts/unused-exports.ts`, which flags `MIN_RSA_BITS` and `decodeJson` in `src/jwt.ts` (exported, used only in
 that file). ESLint itself passes. Drop the two `export` keywords to make `npm run check` pass again.
