@@ -288,17 +288,22 @@ export const json = (body: unknown, status = 200, extra: Record<string, string> 
   });
 
 // ---------------------------------------------------------------- HTML pages (sign-in, consent, errors, info)
-// The focus ring is set here rather than left to the browser. Chromium's default ring is near-black (#101010), which
-// on the dark page (#151515) is about 1:1, so keyboard users lost track of focus in dark mode (WCAG 2.4.7, 1.4.11).
-// It is the text colour of each scheme, 2px wide and offset so it never sits on a button's own fill.
-const STYLE = `body{font:16px/1.5 system-ui,sans-serif;margin:0;background:#fafafa;color:#1a1a1a}main{max-width:36rem;margin:3rem auto;padding:0 1rem}
+// Text is sized from the browser's own default (`100%`), never a fixed pixel size: someone who sets a larger default
+// font size because they see poorly gets it on every page. With `16px` here, body text stayed at 16px while headings
+// and the `rem`-sized hints grew, so the hints ended up larger than the text they explain.
+//
+// The focus ring is drawn here, in the page's text colour, 2px clear of the control, rather than left to the browser
+// (WCAG 2.4.7, 1.4.11). Chromium's own ring is dark on the inside and white on the outside, so on the dark Allow and
+// Sign in buttons on the light page neither half showed; and its near-black (#101010) is about 1:1 against the dark
+// page (#151515), so in dark mode focus could not be seen at all.
+const STYLE = `body{font:100%/1.5 system-ui,sans-serif;margin:0;background:#fafafa;color:#1a1a1a}main{max-width:36rem;margin:3rem auto;padding:0 1rem}
 h1{font-size:1.5rem;line-height:1.25}code{font:0.9em ui-monospace,monospace;background:#eee;padding:0.1em 0.3em;border-radius:3px}
 button,input[type=text]{font:inherit;padding:0.5rem 0.9rem;border-radius:6px;border:1px solid #888}button{background:#1a1a1a;color:#fff;cursor:pointer}
 button.ghost{background:transparent;color:inherit}.small{font-size:0.875rem;color:#555}table{border-collapse:collapse}td,th{padding:0.3rem 0.6rem;border-bottom:1px solid #ddd;text-align:left}
 .warn{border-left:4px solid #b45309;padding:0.25rem 0.75rem;background:#fef3c7}a{color:inherit}
 .table{overflow-x:auto;max-width:100%;position:relative}
-.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 :focus-visible{outline:2px solid #1a1a1a;outline-offset:2px}
+.visually-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 @media (prefers-color-scheme:dark){body{background:#151515;color:#eee}:focus-visible{outline-color:#eee}code{background:#2a2a2a}button{background:#eee;color:#151515}.small{color:#aaa}td,th{border-color:#333}.warn{background:#3b2a07}}`;
 let styleHash: Promise<string> | null = null;
 

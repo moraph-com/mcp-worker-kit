@@ -99,6 +99,27 @@ describe('basic routes', () => {
     assert.ok(ratio(ringDark, bg(dark)) >= 3, `dark ${ratio(ringDark, bg(dark))}`);
   });
 
+  it('sizes text from the browser’s default font size, so a larger setting makes every page larger', async () => {
+    // With `body{font:16px…}` a browser set to a 24px default still showed 16px body text, while the `rem`-sized
+    // heading and hints grew to 36px and 21px. No font size in the stylesheet may be in pixels.
+    const html = await (await setup().call('/')).text();
+    const style = /<style>([^<]*)<\/style>/.exec(html)![1];
+    assert.match(style, /body\{font:100%\/1\.5 /);
+    assert.doesNotMatch(style, /font(-size)?:[^;}]*\d+px/);
+  });
+
+  it('draws its own focus ring in the text colour, clear of the control, in light and dark', async () => {
+    // WCAG 2.4.7 Focus Visible: the browser's ring is dark inside and white outside, so on the dark Allow and Sign in
+    // buttons on the light page neither half showed. The ring is now the page's text colour (light #1a1a1a on
+    // #fafafa, dark #eee on #151515), with a 2px gap of page background between it and the control.
+    const html = await (await setup().call('/')).text();
+    const style = /<style>([^<]*)<\/style>/.exec(html)![1];
+    const [light, dark] = style.split('@media (prefers-color-scheme:dark)');
+    assert.match(light, /:focus-visible\{outline:2px solid #1a1a1a;outline-offset:2px\}/);
+    assert.match(dark, /:focus-visible\{outline-color:#eee\}/);
+    assert.doesNotMatch(style, /outline:\s*(none|0)/);
+  });
+
   it('robots.txt is plain text and disallows all but /', async () => {
     const res = await setup().call('/robots.txt');
     assert.equal(res.status, 200);
