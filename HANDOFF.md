@@ -28,6 +28,18 @@ The defects below were found otherwise.
    went looking for a credentials problem. It now answers 400 `invalid_request`, with the same message as
    `/oauth/token`, and revokes nothing. Test: `test/oauth.test.ts`, "says a body it can’t read is a bad request".
 
+## Fault hunt, second pass (December 2026)
+
+1. **OpenID Connect refusals from the provider left the administrator nothing to go on (silent failure).** When the
+   provider sent the browser back with `error=invalid_scope` or `unauthorized_client` (a typo in `OIDC_SCOPES`, a
+   client not allowed to sign in), the person was told they had cancelled, with a 403, and nothing was logged; a
+   refused code exchange was logged as a bare `HTTP 400`. Now the provider's error code (never its free-text
+   description, and `unrecognised` for anything that isn't an error code) is logged, the token endpoint's code is added
+   to the exchange log line (`HTTP 400 invalid_client`), and only `access_denied` and the sign-in-required codes are
+   put to the person; the rest get a 502 that names the code and says it is a setup problem. Tests:
+   `test/oidc.test.ts`, "OpenID Connect refusals from the provider". Not proven against a real provider; the codes
+   are those of RFC 6749 §4.1.2.1 and OpenID Connect Core §3.1.2.6.
+
 Not fixed, and already failing on the default branch before this work: `npm run lint` stops at
 `scripts/unused-exports.ts`, which flags `MIN_RSA_BITS` and `decodeJson` in `src/jwt.ts` (exported, used only in
 that file). ESLint itself passes. Drop the two `export` keywords to make `npm run check` pass again.
