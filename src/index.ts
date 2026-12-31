@@ -52,23 +52,51 @@ async function withinRateLimit(env: Env, key: string): Promise<boolean> {
   return (await env.RATE_LIMITER.limit({ key })).success;
 }
 const networkOf = (request: Request) => network(request.headers.get('cf-connecting-ip') || 'unknown');
-const rateLimited = () =>
-  json({ error: 'rate_limited', error_description: 'Too many requests. Try again in a minute.' }, 429, {
-    'retry-after': '60',
+
+const OAUTH_JSON = new Set(['/oauth/token', '/oauth/register', '/oauth/revoke']);
+/**
+ * An error answered in the route's own format, so whoever made the request can read it: a JSON-RPC error with CORS on
+ * /mcp and /public, OAuth's error JSON (RFC 6749 §5.2) on the token, register and revoke endpoints, and an HTML page
+ * on the routes a person's browser opens (sign-in and consent).
+ */
+async function inRouteFormat(
+  p: string,
+  status: number,
+  e: { rpcCode: number; oauth: string; title: string; message: string },
+): Promise<Response> {
+  if (p === '/mcp' || p === '/public')
+    return json({ jsonrpc: '2.0', id: null, error: { code: e.rpcCode, message: e.message } }, status);
+  // json() already sends cache-control: no-store.
+  if (OAUTH_JSON.has(p)) return json({ error: e.oauth, error_description: e.message }, status);
+  if (p.startsWith('/oauth/') || p.startsWith('/oidc/') || p.startsWith('/dev/'))
+    return page(e.title, `<h1>${esc(e.title)}</h1><p>${esc(e.message)}</p>`, status);
+  return json({ error: e.message }, status);
+}
+
+/**
+ * The 429 for a request the rate limiter refused, in the route's own format. It used to be OAuth's error JSON on
+ * every route: a person signing in got a page of raw JSON in their browser, and an MCP client got a body that isn't
+ * JSON-RPC.
+ */
+const rateLimited = (p: string) =>
+  inRouteFormat(p, 429, {
+    rpcCode: -32000,
+    oauth: 'rate_limited',
+    title: 'Too many requests',
+    message: 'Too many requests. Try again in a minute.',
+  }).then((r) => {
+    r.headers.set('retry-after', '60');
+    return r;
   });
 
 /** The answer to a request whose handling threw: in the route's own format, never with the exception's text. */
-const SORRY = 'Something went wrong. Try again shortly.';
-const OAUTH_JSON = new Set(['/oauth/token', '/oauth/register', '/oauth/revoke']);
-async function failure(p: string): Promise<Response> {
-  if (p === '/mcp' || p === '/public')
-    return json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: SORRY } }, 500);
-  // RFC 6749 §5.2 shape; json() already sends cache-control: no-store.
-  if (OAUTH_JSON.has(p)) return json({ error: 'server_error', error_description: SORRY }, 500);
-  if (p.startsWith('/oauth/') || p.startsWith('/oidc/') || p.startsWith('/dev/'))
-    return page('Something went wrong', `<h1>Something went wrong</h1><p>${SORRY}</p>`, 500);
-  return json({ error: SORRY }, 500);
-}
+const failure = (p: string): Promise<Response> =>
+  inRouteFormat(p, 500, {
+    rpcCode: -32603,
+    oauth: 'server_error',
+    title: 'Something went wrong',
+    message: 'Something went wrong. Try again shortly.',
+  });
 
 /** The Worker: `fetch` for HTTP requests, `scheduled` for the daily cron. */
 export default {
@@ -113,7 +141,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   // nothing, so answering them early is safe.
   if (request.method === 'OPTIONS')
     return new Response(null, { status: 204, headers: { ...CORS, 'access-control-max-age': '86400' } });
-  if (ANONYMOUS.has(p) && !(await withinRateLimit(env, networkOf(request)))) return rateLimited();
+  if (ANONYMOUS.has(p) && !(await withinRateLimit(env, networkOf(request)))) return rateLimited(p);
 
   if (p === '/robots.txt')
     return new Response('User-agent: *\nAllow: /$\nDisallow: /\n', {
@@ -146,7 +174,7 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
       return auth.error === 'missing'
         ? oauth.unauthorized(url, 'Sign in to connect.')
         : oauth.unauthorized(url, 'Your connection has expired or was revoked. Connect again.', true);
-    if (!(await withinRateLimit(env, `grant:${auth.grant.id}`))) return rateLimited();
+    if (!(await withinRateLimit(env, `grant:${auth.grant.id}`))) return rateLimited(p);
     return rpc(request, env, ctx, url, auth);
   }
   if (p === '/' && request.method === 'GET') return infoPage(url);
