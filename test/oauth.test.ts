@@ -339,6 +339,25 @@ describe('authorization code with PKCE', () => {
     assert.equal(res.headers.get('cache-control'), 'no-store');
   });
 
+  it('titles the consent screen with the question it asks, naming the assistant', async () => {
+    // WCAG 2.4.2: the title is what VoiceOver and TalkBack say first on a new page, and all a tab shows. It was
+    // "Approve", which says neither who is asking nor for what.
+    const k = setup();
+    const c = await registerClient(k, { client_name: 'Notes & <Co>' });
+    const { challenge } = await pkce();
+    const qs = new URLSearchParams({
+      response_type: 'code',
+      client_id: c.client_id,
+      redirect_uri: REDIRECT,
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+    });
+    const a = await k.call(`/oauth/authorize?${qs}`);
+    const cookie = `${a.headers.getSetCookie()[0].split(';')[0]}; ${await devLogin(k)}`;
+    const html = await (await k.call(a.headers.get('location')!, { headers: { cookie } })).text();
+    assert.equal(/<title>([^<]*)<\/title>/.exec(html)![1], 'Allow Notes &amp; &lt;Co&gt; to use your account?');
+  });
+
   // Consent CSRF: a link to /oauth/continue sent to someone else must not let them approve the attacker's request.
   it('sends no access_denied when another tab has already answered the request', async () => {
     const k = setup();

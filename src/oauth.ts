@@ -823,8 +823,9 @@ export async function continueAuth(request: Request, env: Env, url: URL, idp: Id
   // A client known by its metadata document's address: show that address's host, which the client can't fake (MCP
   // authorization asks for it to be shown prominently). Its name is only what the document says.
   const idHost = isUrlClientId(client.id) ? new URL(client.id).hostname : null;
+  // The title asks the page's question: it is what a screen reader says first, and all a tab shows (WCAG 2.4.2).
   return page(
-    'Approve',
+    `Allow ${client.name} to use your account?`,
     `<p class="small">${esc(SERVER.title)}</p><h1>Allow ${esc(client.name)} to use your account?</h1>
 ${
   idHost

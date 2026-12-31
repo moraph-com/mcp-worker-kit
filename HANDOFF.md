@@ -2,6 +2,19 @@
 
 Notes for whoever picks this up next: defects found and fixed, and what each fix does not prove.
 
+## Accessibility pass, third (December 2026)
+
+Every page (info, development sign-in, consent, connections) was rendered from the test harness and looked at in
+Chromium at 320px and 1200px, light and dark, and in forced colours (Windows high contrast). Nothing scrolled sideways,
+and the earlier passes' focus ring, text size and contrast fixes held. The defects below were found by reading what
+each page tells a screen reader first and by looking at the form controls in dark mode.
+
+1. **The consent screen was titled "Approve" (labels).** The title is the first thing VoiceOver and TalkBack say on a
+   new page, and all a tab or the app switcher shows. "Approve" said neither which assistant was asking nor for what
+   (WCAG 2.4.2). The title is now the page's question, "Allow <assistant> to use your account?", the same as its
+   heading. Test: `test/oauth.test.ts`, "titles the consent screen with the question it asks, naming the assistant".
+   Not checked with a real screen reader.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development
