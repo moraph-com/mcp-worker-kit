@@ -20,11 +20,29 @@ export async function getJson(url: string, init: RequestInit = {}): Promise<Reco
   const res = await fetch(url, { ...init, redirect: 'manual', signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   const text = await readBody(res, MAX_RESPONSE);
   if (text === null) throw new Error(`${path}: response over ${MAX_RESPONSE} bytes`);
-  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+  if (!res.ok) throw new Error(`${path}: HTTP ${res.status}${errorCodeIn(text)}`);
   const body: unknown = JSON.parse(text);
   if (!isRecord(body)) throw new Error(`${path}: not a JSON object`);
   return body;
 }
+
+/**
+ * The OAuth `error` code of an error response (RFC 6749 §5.2), as " <code>", or nothing. Only the code: it says what
+ * went wrong (`invalid_client`, `invalid_grant`) and is drawn from a fixed character set, where `error_description`
+ * is free text that could carry anything. Without it, a refused code exchange was logged as a bare "HTTP 400".
+ */
+function errorCodeIn(text: string): string {
+  try {
+    const j: unknown = JSON.parse(text);
+    const code = isRecord(j) ? j.error : undefined;
+    return typeof code === 'string' && isErrorCode(code) ? ` ${code}` : '';
+  } catch {
+    return '';
+  }
+}
+
+/** Whether `s` looks like an OAuth error code: 1 to 64 printable ASCII characters, no quote or backslash (RFC 6749 §5.2). */
+export const isErrorCode = (s: string): boolean => /^[\x20\x21\x23-\x5b\x5d-\x7e]{1,64}$/.test(s);
 
 /** A per-isolate cache of one provider's key set. */
 interface KeySet {
@@ -58,7 +76,13 @@ export function keySet(label: string): KeySet {
         tried = now;
         try {
           const body = await getJson(uri);
-          cache = { uri, at: Date.now(), keys: Array.isArray(body.keys) ? (body.keys as Jwk[]) : [] };
+          // Only entries that are objects: one null or number in the list used to throw a TypeError on every later
+          // lookup (k.kid of null), so every sign-in failed with a generic 500 although the good keys were there.
+          cache = {
+            uri,
+            at: Date.now(),
+            keys: Array.isArray(body.keys) ? (body.keys.filter(isRecord) as unknown as Jwk[]) : [],
+          };
         } catch (e) {
           // Keep using stale keys through a short outage rather than locking everyone out. Keys are only replaced by a
           // successful fetch, so a failure can't remove a key that has been revoked.

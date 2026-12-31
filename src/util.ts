@@ -292,9 +292,9 @@ export const json = (body: unknown, status = 200, extra: Record<string, string> 
 // font size because they see poorly gets it on every page. With `16px` here, body text stayed at 16px while headings
 // and the `rem`-sized hints grew, so the hints ended up larger than the text they explain.
 //
-// The focus ring is drawn here, in the page's text colour, 2px clear of the control. The browser's own ring is dark
-// on the inside and white on the outside, so on the dark Allow and Sign in buttons on the light page neither half
-// showed: a keyboard user couldn't see which button Enter would press.
+// The focus ring is set here rather than left to the browser. Chromium's default ring is near-black (#101010), which
+// on the dark page (#151515) is about 1:1, so keyboard users lost track of focus in dark mode (WCAG 2.4.7, 1.4.11).
+// It is the text colour of each scheme, 2px wide and offset so it never sits on a button's own fill.
 const STYLE = `body{font:100%/1.5 system-ui,sans-serif;margin:0;background:#fafafa;color:#1a1a1a}main{max-width:36rem;margin:3rem auto;padding:0 1rem}
 h1{font-size:1.5rem;line-height:1.25}code{font:0.9em ui-monospace,monospace;background:#eee;padding:0.1em 0.3em;border-radius:3px}
 button,input[type=text]{font:inherit;padding:0.5rem 0.9rem;border-radius:6px;border:1px solid #888}button{background:#1a1a1a;color:#fff;cursor:pointer}

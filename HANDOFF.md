@@ -2,7 +2,31 @@
 
 Notes for whoever picks this up next: defects found and fixed, and what each fix does not prove.
 
-## Accessibility pass on the shared page styles (December 2026)
+## Accessibility pass on the shared HTML pages (December 2026)
+
+The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development
+sign-in, error) was rendered from the test harness and checked in Chromium at 320px and 1200px, light and dark: axe-core
+(WCAG 2.0–2.2 A/AA and best practice) found nothing, every control has a label, and every text colour is at least
+4.5:1. The defects below were found by tabbing through each page and reading its title.
+
+1. **Keyboard focus could not be seen in dark mode (focus, contrast).** The pages left the focus ring to the browser.
+   Chromium's is near-black (#101010), about 1:1 against the dark page (#151515), so in dark mode a keyboard user
+   could not tell which button or link had focus (WCAG 2.4.7, 1.4.11). The stylesheet now sets `:focus-visible` to a
+   2px ring in the text colour of each scheme, offset by 2px so it never sits on a button's own fill: 17:1 in light
+   mode, 16:1 in dark. Test: `test/index.test.ts`, "the keyboard focus ring stands out from the page in light and in
+   dark mode", which reads the served stylesheet and computes both ratios. Checked by tabbing in Chromium, light and
+   dark; other browsers' rings were not looked at, but this rule replaces them.
+
+2. **Errors and results had the title of the page that works (labels).** The title is the first thing a screen reader
+   says on a new page. The development sign-in's three errors were titled "Sign in", the connections page's errors
+   "Your connections", and so was the page after Disconnect. Its result sits in a `role="status"`, which is not
+   announced when it is already there on load. So a failure or a disconnect opened as the plain page (WCAG 2.4.2,
+   4.1.3). The errors are now titled "Can’t sign in" and "Can’t show your connections", and after a disconnect the
+   title is "Disconnected – Your connections" or "Already ended – Your connections". Test:
+   `test/connections.test.ts`, "titles each result and error page by what happened". Not checked with a real screen
+   reader.
+
+## Accessibility pass on the shared page styles, text size (December 2026)
 
 Every HTML page (info, development sign-in, consent, connections, errors) is built by `page()` in `src/util.ts` with
 one shared stylesheet, so that is where these were found and fixed. Each page was first run through axe-core
@@ -53,6 +77,33 @@ The defects below were found otherwise.
    broken JSON, a JSON array or a body over 16 KB with 401 `invalid_client` "Unknown client.", so a client's developer
    went looking for a credentials problem. It now answers 400 `invalid_request`, with the same message as
    `/oauth/token`, and revokes nothing. Test: `test/oauth.test.ts`, "says a body it can’t read is a bad request".
+
+## Fault hunt, second pass (December 2026)
+
+1. **OpenID Connect refusals from the provider left the administrator nothing to go on (silent failure).** When the
+   provider sent the browser back with `error=invalid_scope` or `unauthorized_client` (a typo in `OIDC_SCOPES`, a
+   client not allowed to sign in), the person was told they had cancelled, with a 403, and nothing was logged; a
+   refused code exchange was logged as a bare `HTTP 400`. Now the provider's error code (never its free-text
+   description, and `unrecognised` for anything that isn't an error code) is logged, the token endpoint's code is added
+   to the exchange log line (`HTTP 400 invalid_client`), and only `access_denied` and the sign-in-required codes are
+   put to the person; the rest get a 502 that names the code and says it is a setup problem. Tests:
+   `test/oidc.test.ts`, "OpenID Connect refusals from the provider". Not proven against a real provider; the codes
+   are those of RFC 6749 §4.1.2.1 and OpenID Connect Core §3.1.2.6.
+
+2. **A refused Cloudflare Access sign-in looked like no sign-in at all (silent failure).** When Access passed a token
+   that this server refused (`ACCESS_AUD` copied from another Access application, the wrong `ACCESS_TEAM_DOMAIN`, an
+   expired token), the person was told they weren't signed in and nothing was logged. Each refusal now logs one line
+   naming the check that failed (`aud`, `iss`, `sub`, or the signature, key or expiry), never the token, its subject
+   or its email, and the consent and connections pages say the sign-in may have been refused and that the logs say
+   why. A request with no token at all still logs nothing. Test: `test/identity.test.ts`, "logs which check refused
+   an Access token, and nothing from the token". The signature, key and expiry checks are still reported as one
+   reason, because `verifyRs256` in `src/jwt.ts` is shared with OpenID Connect and answers only yes or no.
+
+3. **One junk entry in a provider's key set broke every sign-in.** If the Cloudflare Access or OpenID Connect key set
+   held anything but objects in `keys` (a `null`, a number), the next lookup threw a TypeError, and every sign-in got
+   the generic "Something went wrong" page although the real keys were there. Entries that aren't objects are now
+   skipped when the key set is fetched (`src/keyset.ts`), for both providers. Test: `test/identity.test.ts`, "Access
+   skips key set entries that are not objects".
 
 Not fixed, and already failing on the default branch before this work: `npm run lint` stops at
 `scripts/unused-exports.ts`, which flags `MIN_RSA_BITS` and `decodeJson` in `src/jwt.ts` (exported, used only in

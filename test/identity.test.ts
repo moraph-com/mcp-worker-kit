@@ -94,6 +94,15 @@ describe('Cloudflare Access sign-in', () => {
     assert.match(String(logged.mock.calls[0].arguments[0]), /over 65536 bytes/);
   });
 
+  // A provider's key set with junk entries beside the real key: the junk is skipped, the real key still works.
+  it('Access skips key set entries that are not objects', async () => {
+    extraKeys = [null, 5, 'k1', []] as unknown as JsonWebKey[];
+    respond = () => new Response(JSON.stringify({ keys: [...extraKeys, { ...jwk, kid: 'k1' }] }));
+    assert.equal((await verifyAccessJwt(await sign(good()), env))?.sub, 'user-1');
+    // An unknown kid looks through the same list again, and is refused rather than crashing.
+    assert.equal(await verifyAccessJwt(await sign(good(), 'k2'), env), null);
+  });
+
   // A redirect could send the key fetch somewhere else: it is an error, never followed.
   it("Access doesn't follow a redirect for its key set", async (t) => {
     t.mock.method(console, 'error', () => {});
@@ -204,6 +213,34 @@ describe('Cloudflare Access sign-in', () => {
     });
     const u = await accessProvider.currentUser(req, env, new URL(req.url));
     assert.deepEqual(u, { id: 'access:user-1', name: 'boss@example.com', email: 'boss@example.com', roles: ['admin'] });
+  });
+
+  // A token Access sent but this server refuses (ACCESS_AUD from another application) was treated as nobody signed
+  // in, with nothing logged: the administrator had no way to see why every sign-in failed.
+  it('logs which check refused an Access token, and nothing from the token', async (t) => {
+    const logged = t.mock.method(console, 'error', () => {});
+    const req = new Request('https://mcp.example/oauth/continue', {
+      headers: { 'cf-access-jwt-assertion': await sign(good({ aud: ['another-app'] })) },
+    });
+    assert.equal(await accessProvider.currentUser(req, env, new URL(req.url)), null);
+    assert.equal(logged.mock.callCount(), 1);
+    const line = String(logged.mock.calls[0].arguments[0]);
+    assert.deepEqual(JSON.parse(line), {
+      msg: 'Cloudflare Access sign-in refused',
+      check: 'aud: the token is for another Access application than ACCESS_AUD',
+    });
+    assert.doesNotMatch(line, /boss|user-1|another-app/, 'no email, subject or claim value');
+
+    const expired = new Request('https://mcp.example/oauth/continue', {
+      headers: { 'cf-access-jwt-assertion': await sign(good({ exp: now() - 3600 })) },
+    });
+    assert.equal(await accessProvider.currentUser(expired, env, new URL(expired.url)), null);
+    assert.match(String(logged.mock.calls[1].arguments[0]), /"check":"the signature, key or expiry/);
+
+    // No token at all is simply nobody signed in: nothing to log.
+    const none = new Request('https://mcp.example/oauth/continue');
+    assert.equal(await accessProvider.currentUser(none, env, new URL(none.url)), null);
+    assert.equal(logged.mock.callCount(), 2);
   });
 
   it('Access gives no admin role to an email with the Kelvin sign', async () => {
