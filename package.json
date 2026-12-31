@@ -43,14 +43,14 @@
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261223.1",
+    "@cloudflare/workers-types": "^5.20261229.1",
     "@eslint/js": "^10.0.1",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/node": "^24.19.5",
     "eslint": "^10.17.0",
     "prettier": "^3.10.2",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.75.0",
+    "typescript-eslint": "^8.79.0",
     "wrangler": "^4.177.0"
   },
   "overrides": {

@@ -40,7 +40,7 @@ import {
 import type { Env } from './env.ts';
 import { verifyRs256, type Jwk } from './jwt.ts';
 import { IdentityUnavailableError, type IdentityProvider } from './identity.ts';
-import { getJson, keySet } from './keyset.ts';
+import { getJson, isErrorCode, keySet } from './keyset.ts';
 import { CONNECTIONS_PATH, hasPendingRequest } from './oauth.ts';
 import {
   adminRoles,
@@ -210,6 +210,14 @@ const allowListSet = (env: Env) =>
 const userId = async (issuer: string, sub: string) => `oidc:${(await sha256(issuer)).slice(0, 8)}:${sub}`;
 
 const callbackUrl = (url: URL) => `${url.origin}/oidc/callback`;
+/** Callback errors that are the person's to resolve: they said no, or must sign in or choose an account first. */
+const PERSON_ERRORS = new Set([
+  'access_denied',
+  'login_required',
+  'consent_required',
+  'interaction_required',
+  'account_selection_required',
+]);
 const failPage = (msg: string, status = 400) =>
   page('Can’t sign in', `<h1>Can’t sign in</h1><p>${esc(msg)}</p><p><a href="/">Back</a></p>`, status);
 const unavailable = () =>
@@ -360,8 +368,21 @@ export const oidcProvider: IdentityProvider = {
     const claimed = await q(env, 'DELETE FROM oidc_logins WHERE state_hash = ?', hash).run();
     if (!login || !(Number(claimed.meta?.changes) > 0))
       return failPage('This sign-in has expired or was already used. Go back to your assistant and try again.');
-    if (url.searchParams.get('error'))
-      return failPage('The sign-in was cancelled or refused at your organisation’s sign-in page.', 403);
+    const refused = url.searchParams.get('error');
+    if (refused !== null) {
+      // The provider's error code (OpenID Connect Core §3.1.2.6) is logged, never its free-text description. A
+      // refusal by the person, or one they can fix by signing in, is theirs; anything else (invalid_scope,
+      // unauthorized_client, server_error) is the server's setup or the provider, and used to be blamed on the person
+      // with nothing in the logs for the administrator to go on.
+      const code = isErrorCode(refused) ? refused : 'unrecognised';
+      console.error(JSON.stringify({ msg: 'OIDC provider refused the sign-in', error: code }));
+      if (PERSON_ERRORS.has(code))
+        return failPage('The sign-in was cancelled or refused at your organisation’s sign-in page.', 403);
+      return failPage(
+        `Your organisation’s sign-in page refused this server’s request (${code}). This is a setup problem for the server’s administrator, not something you did.`,
+        502,
+      );
+    }
     const code = url.searchParams.get('code');
     if (!code) return failPage('The sign-in page sent no code back.');
 

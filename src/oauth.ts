@@ -645,7 +645,7 @@ export async function connectionsPage(request: Request, env: Env, url: URL, idp:
     return problem(
       idp.name === 'none'
         ? 'Sign-in isn’t set up on this server, so there are no connections to show.'
-        : 'You aren’t signed in. If this server uses Cloudflare Access, its administrator needs to protect /oauth/continue with it.',
+        : 'You aren’t signed in, or this server couldn’t accept your sign-in. If this server uses Cloudflare Access, its administrator needs to protect /oauth/continue with it, and the Worker’s logs say why a sign-in was refused.',
       401,
     );
   }
@@ -734,7 +734,7 @@ export async function continueAuth(request: Request, env: Env, url: URL, idp: Id
     return errorPage(
       idp.name === 'none'
         ? 'Sign-in isn’t set up on this server yet, so only its public tools are available (at /public).'
-        : 'You aren’t signed in. If this server uses Cloudflare Access, its administrator needs to protect /oauth/continue with it.',
+        : 'You aren’t signed in, or this server couldn’t accept your sign-in. If this server uses Cloudflare Access, its administrator needs to protect /oauth/continue with it, and the Worker’s logs say why a sign-in was refused.',
       401,
     );
   }
