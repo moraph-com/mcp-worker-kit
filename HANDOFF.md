@@ -167,3 +167,9 @@ other.
    (the setting's name, not its value). Test: `test/oidc.test.ts`, "says an OIDC_ISSUER that is not an https URL is
    a setup fault, and fetches nothing". A discovery document naming another issuer still answers 503, as the existing
    test asks: that case wasn't changed.
+
+No third defect was found that was worth a change, so this pass stops at two. Looked at and left alone: when a
+provider answers 200 with a body that isn't JSON, `getJson` (`src/keyset.ts`) throws V8's `SyntaxError`, whose text
+quotes the body's first ten characters, and that goes to the `OIDC discovery failed` or `OIDC code exchange failed`
+line. Ten characters of a token response (`access_tok`) name nobody, so it stays. Both new error pages were checked in
+Chromium at 320px and 1200px, light and dark: no sideways scrolling.
