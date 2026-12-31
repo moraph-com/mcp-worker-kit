@@ -86,6 +86,28 @@ describe('connections page', () => {
     assert.match(String(g.revoked_by), /^user:dev:alice$/);
   });
 
+  // WCAG 2.4.2 and 4.1.3: these pages had the title of the page that works ("Your connections", "Sign in"), and a
+  // role="status" present on load is not announced, so a screen reader opened every result and error as the plain page.
+  it('titles each result and error page by what happened', async () => {
+    const titleOf = async (res: Response) => /<title>([^<]*)<\/title>/.exec(await res.text())![1];
+    const k = setup();
+    await connect(k, { name: 'Alice' });
+    const session = await devLogin(k, 'Alice');
+    assert.equal(await titleOf(await k.call(CONNECTIONS_PATH, { headers: { cookie: session } })), 'Your connections');
+    assert.equal(await titleOf(await disconnect(k, session, grantOf(k, 'Alice'))), 'Disconnected – Your connections');
+    assert.equal(await titleOf(await disconnect(k, session, grantOf(k, 'Alice'))), 'Already ended – Your connections');
+    assert.equal(await titleOf(await setup({}).call(CONNECTIONS_PATH)), 'Can’t show your connections');
+    const signIn = (headers: Record<string, string>, body: string) =>
+      k.call('/dev/login?next=/', {
+        method: 'POST',
+        headers: { 'content-type': 'application/x-www-form-urlencoded', ...headers },
+        body,
+      });
+    assert.equal(await titleOf(await signIn({ origin: ORIGIN }, 'name=!!!')), 'Can’t sign in');
+    assert.equal(await titleOf(await signIn({ origin: 'https://evil.example' }, 'name=A')), 'Can’t sign in');
+    assert.equal(await titleOf(await signIn({ origin: ORIGIN }, `name=A&pad=${'x'.repeat(10000)}`)), 'Can’t sign in');
+  });
+
   it('refuses a form from another site, and never ends someone else’s connection', async () => {
     const k = setup();
     const bob = await connect(k, { name: 'Bob' });
