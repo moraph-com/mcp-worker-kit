@@ -6,16 +6,16 @@
  */
 import { EXAMPLE_PROMPTS } from './examples.ts';
 import { iconProblem } from '../icons.ts';
+import { AUDIT_LABEL_MAX, MCP_NAME as NAME } from '../names.ts';
 import type { Prompt } from './types.ts';
 
 /** Every prompt, in the order `prompts/list` shows them (after filtering by `promptsFor`). */
 export const PROMPTS: Prompt[] = [...EXAMPLE_PROMPTS];
 
-const NAME = /^[A-Za-z0-9_.-]{1,128}$/;
 const names = new Set<string>();
 for (const p of PROMPTS) {
   // prompt:<name> must fit the audit trail's 64-character tool column, so two names never share a row.
-  if (!NAME.test(p.name) || `prompt:${p.name}`.length > 64)
+  if (!NAME.test(p.name) || `prompt:${p.name}`.length > AUDIT_LABEL_MAX)
     throw new Error(`Prompt name ${JSON.stringify(p.name)} isn't valid (at most 57 characters of A-Z a-z 0-9 _ - .)`);
   if (names.has(p.name)) throw new Error(`Two prompts are called ${p.name}`);
   names.add(p.name);

@@ -47,6 +47,7 @@ import type { User } from './identity.ts';
 import { insufficientScope, type Grant } from './oauth.ts';
 import { MAX_COMPLETION_INPUT, MAX_COMPLETIONS, type Completer } from './completions.ts';
 import { withIcons } from './icons.ts';
+import { AUDIT_LABEL_MAX } from './names.ts';
 import { PROMPTS } from './prompts/index.ts';
 import { MAX_PROMPT_ARGUMENT, type Prompt, type PromptMessage } from './prompts/types.ts';
 import { RESOURCE_TEMPLATES, RESOURCES } from './resources/index.ts';
@@ -336,7 +337,7 @@ function audit(c: ToolContext, tool: string, error: string | null, started: numb
       'INSERT INTO tool_calls (grant_id, user_id, tool, ok, error, ms) VALUES (?, ?, ?, ?, ?, ?)',
       c.grant?.id ?? null,
       c.user?.id ?? null,
-      tool.slice(0, 64),
+      tool.slice(0, AUDIT_LABEL_MAX),
       error ? 0 : 1,
       error ? error.slice(0, 200) : null,
       Date.now() - started,

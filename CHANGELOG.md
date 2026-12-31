@@ -5,10 +5,21 @@ and versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Upgrading
+
+- **The Worker refuses to start** with a tool whose name is longer than 64 characters. The audit trail keeps 64
+  characters of the name, so two tools whose names shared their first 64 were recorded as one, and `audit_log` showed
+  the wrong tool. Shorten the name. Prompts and resources already had this limit.
+
 ### Added
 
 - `npm run test:workerd` also checks links in tool results in Cloudflare's runtime: `search_notes` returns a
   `resource_link` for each note it finds, and the official SDK client reads the first one.
+
+### Fixed
+
+- Tool names over 64 characters are refused at startup instead of being cut short in the audit trail. Tools, prompts
+  and resources share one name rule (`src/names.ts`), with the audit trail's 64-character limit beside it.
 
 ## [0.7.0] - 2026-12-20
 
