@@ -25,6 +25,17 @@ routes slow, so the fixes below remove them.
    allowlist still takes effect on the next request. Not proven: the time saved on real D1, which depends on how far
    the Worker runs from the database.
 
+2. **The token endpoint waited for D1 five times in a row.** Exchanging a code and rotating a refresh token each read
+   the client, then the code or token, then the grant, then the person, then wrote the batch. The client and the code
+   or token are now read at the same time (neither depends on the other; the row is only looked at once the client is
+   known), and the grant comes with its person's `users` row in one query (`liveGrant` in `src/oauth.ts`). Three
+   round trips instead of five: with 10 ms per D1 call, a refresh went from 54.0 ms to 33.2 ms and a code exchange
+   from 54.2 ms to 33.1 ms. Assistants refresh every hour on every connection, so this is the busiest route after
+   `/mcp`. Test: `test/speed.test.ts`, "issues tokens for a code after three D1 round trips" and "rotates a refresh
+   token after three D1 round trips, and still refuses a disabled person"; "refuses an unknown client before looking
+   at the code it sent" checks that the earlier read changes nothing for a wrong client. The existing tests of code
+   reuse, refresh reuse, races and revoked grants (`test/oauth.test.ts`) pass unchanged.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development

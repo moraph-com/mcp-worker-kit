@@ -66,7 +66,6 @@ import {
   GRANT_USER_COLUMNS,
   GRANT_USER_JOIN,
   IdentityUnavailableError,
-  resolveUser,
   userOf,
   type IdentityProvider,
   type User,
@@ -1014,6 +1013,14 @@ const claimStatement = (env: Env, table: 'oauth_codes' | 'oauth_tokens', hash: s
 const claim = async (env: Env, table: 'oauth_codes' | 'oauth_tokens', hash: string): Promise<boolean> =>
   ((await claimStatement(env, table, hash).run()).meta.changes ?? 0) > 0;
 
+/** A grant that hasn't been revoked, with its person's `users` row in the same query (for {@link userOf}). */
+const liveGrant = (env: Env, id: string) =>
+  one<Grant & WithGrantUser>(
+    env,
+    `SELECT g.*, ${GRANT_USER_COLUMNS} FROM oauth_grants g ${GRANT_USER_JOIN} WHERE g.id = ? AND g.revoked_at IS NULL`,
+    id,
+  );
+
 /**
  * `POST /oauth/token`: exchanges an authorization code for tokens, or rotates a refresh token.
  *
@@ -1026,13 +1033,46 @@ const claim = async (env: Env, table: 'oauth_codes' | 'oauth_tokens', hash: stri
  * must be live and within `GRANT_MAX_DAYS`. It's consumed and replaced (rotation), and the grant's old access
  * tokens are deleted. Presenting a used refresh token revokes the grant (RFC 9700 §4.14.2).
  *
- * In both cases, the person must still be allowed to connect ({@link resolveUser}) before anything is issued.
+ * In both cases, the person must still be allowed to connect ({@link userOf}) before anything is issued.
  */
 export async function token(request: Request, env: Env, idp: IdentityProvider): Promise<Response> {
   if (request.method !== 'POST') return methodNotAllowed('POST');
   const f = await readForm(request);
   if (!f) return oauthError('invalid_request', 'Send application/x-www-form-urlencoded parameters, under 16 KB.');
-  const { client, basic } = await clientAuth(request, env, f);
+  const type = f.get('grant_type');
+  const code = type === 'authorization_code' ? f.get('code') || '' : '';
+  const raw = type === 'refresh_token' ? unprefix(f.get('refresh_token'), REFRESH_PREFIX) : null;
+  // The client and the code or refresh token are looked up at the same time, since neither depends on the other: one
+  // D1 round trip instead of two before anything is decided. The row is used only once the client is known.
+  const [{ client, basic }, codeRow, refreshRow] = await Promise.all([
+    clientAuth(request, env, f),
+    HEX64.test(code)
+      ? sha256(code).then((h) =>
+          one<{
+            code_hash: string;
+            grant_id: string;
+            client_id: string;
+            redirect_uri: string;
+            code_challenge: string;
+            resource: string;
+            expires_at: string;
+            used_at: string | null;
+          }>(env, 'SELECT * FROM oauth_codes WHERE code_hash = ?', h),
+        )
+      : null,
+    raw
+      ? sha256(raw).then((h) =>
+          one<{
+            token_hash: string;
+            grant_id: string;
+            client_id: string;
+            resource: string;
+            expires_at: string;
+            used_at: string | null;
+          }>(env, "SELECT * FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh'", h),
+        )
+      : null,
+  ]);
   if (!client)
     return oauthError(
       'invalid_client',
@@ -1040,22 +1080,9 @@ export async function token(request: Request, env: Env, idp: IdentityProvider): 
       401,
       basic ? { 'www-authenticate': 'Basic realm="oauth"' } : {},
     );
-  const type = f.get('grant_type');
 
   if (type === 'authorization_code') {
-    const code = f.get('code') || '';
-    const row = HEX64.test(code)
-      ? await one<{
-          code_hash: string;
-          grant_id: string;
-          client_id: string;
-          redirect_uri: string;
-          code_challenge: string;
-          resource: string;
-          expires_at: string;
-          used_at: string | null;
-        }>(env, 'SELECT * FROM oauth_codes WHERE code_hash = ?', await sha256(code))
-      : null;
+    const row = codeRow;
     if (!row || row.client_id !== client.id) return oauthError('invalid_grant', 'Unknown authorization code.');
     if (!okResource(f.get('resource'), row.resource))
       return oauthError('invalid_target', `resource must be ${row.resource}.`);
@@ -1081,9 +1108,9 @@ export async function token(request: Request, env: Env, idp: IdentityProvider): 
     ) {
       return refuse('invalid_grant', 'PKCE verification failed.');
     }
-    const grant = await one<Grant>(env, 'SELECT * FROM oauth_grants WHERE id = ? AND revoked_at IS NULL', row.grant_id);
+    const grant = await liveGrant(env, row.grant_id);
     if (!grant) return refuse('invalid_grant', 'This connection was revoked.');
-    if (!(await resolveUser(grant.user_id, env, idp)))
+    if (!(await userOf(grant, env, idp)))
       return refuse('invalid_grant', 'This account can no longer connect assistants.');
     return (
       (await issue(env, grant, client.id, row.resource, { table: 'oauth_codes', hash: row.code_hash })) ?? codeReuse()
@@ -1091,17 +1118,7 @@ export async function token(request: Request, env: Env, idp: IdentityProvider): 
   }
 
   if (type === 'refresh_token') {
-    const raw = unprefix(f.get('refresh_token'), REFRESH_PREFIX);
-    const row = raw
-      ? await one<{
-          token_hash: string;
-          grant_id: string;
-          client_id: string;
-          resource: string;
-          expires_at: string;
-          used_at: string | null;
-        }>(env, "SELECT * FROM oauth_tokens WHERE token_hash = ? AND kind = 'refresh'", await sha256(raw))
-      : null;
+    const row = refreshRow;
     if (!row || row.client_id !== client.id) return oauthError('invalid_grant', 'Unknown refresh token.');
     if (!okResource(f.get('resource'), row.resource))
       return oauthError('invalid_target', `resource must be ${row.resource}.`);
@@ -1115,11 +1132,11 @@ export async function token(request: Request, env: Env, idp: IdentityProvider): 
     if (row.used_at) return reuse();
     if (row.expires_at <= sqlTime(Date.now()))
       return oauthError('invalid_grant', 'The refresh token has expired. Connect again.');
-    const grant = await one<Grant>(env, 'SELECT * FROM oauth_grants WHERE id = ? AND revoked_at IS NULL', row.grant_id);
+    const grant = await liveGrant(env, row.grant_id);
     if (!grant) return oauthError('invalid_grant', 'This connection was revoked.');
     if (grantEnds(grant) <= Date.now())
       return oauthError('invalid_grant', 'This connection has reached its time limit. Connect again.');
-    if (!(await resolveUser(grant.user_id, env, idp)))
+    if (!(await userOf(grant, env, idp)))
       return oauthError('invalid_grant', 'This account can no longer connect assistants.');
     // Rotation: the used refresh token is kept (marked used, not deleted), so that a second use is recognised as
     // theft rather than as an unknown token.

@@ -142,9 +142,12 @@ const parseRoles = (raw: string): string[] => {
 /**
  * The person behind a grant as they are **now**, or null if they may no longer use it.
  *
- * Called on every authenticated MCP request and before every token is issued. A provider's `lookupUser`, if it has
- * one, has the final say. Otherwise the `users` table does, and setting `disabled_at` there stops someone's
- * assistants on their next request.
+ * A provider's `lookupUser`, if it has one, has the final say. Otherwise the `users` table does, through the
+ * provider's `admit`, and setting `disabled_at` there stops someone's assistants on their next request. The MCP
+ * endpoint and the token endpoint read the same row in their own queries instead, with {@link userOf}, to save a D1
+ * round trip. This one is for adopters who need to re-check someone by id, such as from a tool of their own.
+ *
+ * @public
  */
 export async function resolveUser(id: string, env: Env, idp: IdentityProvider): Promise<User | null> {
   if (idp.lookupUser) return idp.lookupUser(id, env);
