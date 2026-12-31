@@ -33,6 +33,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   instead of `401 invalid_client` "Unknown client.".
 - On a narrow screen the home page and the connections page no longer scroll sideways: each table scrolls inside its
   own box, which keyboard users can focus and scroll too.
+- A sign-in provider's key set with an entry that isn't an object (a `null`, a number) no longer makes every sign-in
+  fail with a generic error: such entries are skipped.
 
 ## [0.7.0] - 2026-12-20
 

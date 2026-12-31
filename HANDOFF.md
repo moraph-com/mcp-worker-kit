@@ -18,3 +18,13 @@ Each fix below has its own commit and a test that fails without it.
    absolutely positioned hidden "Disconnect <name>" text was also making the page wider. Checked in Chromium at 1280
    and 360 px, light and dark: neither page is wider than the screen any more. Wide screens look as they did. Test:
    `test/index.test.ts`, "pages on a narrow screen".
+3. **One junk entry in a provider's key set broke every sign-in.** If the Cloudflare Access or OpenID Connect key set
+   held anything but objects in `keys` (a `null`, a number), the next lookup threw a TypeError, and every sign-in got
+   the generic "Something went wrong" page although the real keys were there. Entries that aren't objects are now
+   skipped when the key set is fetched (`src/keyset.ts`), for both providers. Test: `test/identity.test.ts`, "Access
+   skips key set entries that are not objects".
+
+## Not proven
+
+- The narrow-screen fix was checked in Chromium only, not in Safari or Firefox, and not with a screen reader.
+- `npm run test:workerd` (Cloudflare's runtime) was not run for these changes; `npm run check` was.
