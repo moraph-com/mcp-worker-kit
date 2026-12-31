@@ -360,8 +360,22 @@ export const oidcProvider: IdentityProvider = {
     const claimed = await q(env, 'DELETE FROM oidc_logins WHERE state_hash = ?', hash).run();
     if (!login || !(Number(claimed.meta?.changes) > 0))
       return failPage('This sign-in has expired or was already used. Go back to your assistant and try again.');
-    if (url.searchParams.get('error'))
-      return failPage('The sign-in was cancelled or refused at your organisation’s sign-in page.', 403);
+    const refused = url.searchParams.get('error');
+    if (refused !== null) {
+      // Every refusal used to read "cancelled or refused" and log nothing, so a setup mistake (a scope the provider
+      // won't grant, a client it doesn't know) looked like the person's own choice, and the administrator never heard
+      // of it. The code is logged (RFC 6749 §4.1.2.1 codes are plain ASCII), never error_description: some providers
+      // put the person's email address in it.
+      const code = /^[A-Za-z0-9_.-]{1,64}$/.test(refused) ? refused : 'unrecognised';
+      console.error(JSON.stringify({ msg: 'OIDC provider refused the sign-in', error: code }));
+      if (code === 'access_denied')
+        return failPage('The sign-in was cancelled or refused at your organisation’s sign-in page.', 403);
+      if (code === 'temporarily_unavailable' || code === 'server_error') return unavailable();
+      return failPage(
+        `Your organisation’s sign-in page refused this server’s request (${code}), so trying again won’t help. Tell this server’s administrator: the sign-in setup needs fixing.`,
+        502,
+      );
+    }
     const code = url.searchParams.get('code');
     if (!code) return failPage('The sign-in page sent no code back.');
 

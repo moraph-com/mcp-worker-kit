@@ -232,6 +232,53 @@ describe('OpenID Connect sign-in', () => {
       assert.equal(k.rows('SELECT * FROM oidc_sessions').length, 0);
     });
 
+  it('tells a refusal from a setup fault or an outage at the provider, and logs only the code', async () => {
+    const quiet = console.error;
+    const logged: string[] = [];
+    console.error = (m: string) => void logged.push(String(m));
+    try {
+      const answer = async (error: string) => {
+        const k = setup(VARS);
+        const { at, stateCookie } = await startSignIn(k);
+        const res = await k.call(
+          `/oidc/callback?state=${at.searchParams.get('state')}&error=${encodeURIComponent(error)}&error_description=${encodeURIComponent('User grace@example.com is not assigned')}`,
+          { headers: { cookie: stateCookie } },
+        );
+        assert.equal(tokenRequest, null, 'no code is exchanged');
+        assert.equal(cookieOf(res, '__Host-kit_oidc'), undefined);
+        return { status: res.status, retry: res.headers.get('retry-after'), text: await res.text() };
+      };
+      const declined = await answer('access_denied');
+      assert.equal(declined.status, 403);
+      assert.match(declined.text, /cancelled or refused/);
+
+      const down = await answer('temporarily_unavailable');
+      assert.equal(down.status, 503);
+      assert.equal(down.retry, '60');
+      assert.match(down.text, /Try again in a minute/);
+
+      const setupFault = await answer('invalid_scope');
+      assert.equal(setupFault.status, 502);
+      assert.match(setupFault.text, /\(invalid_scope\)/);
+      assert.match(setupFault.text, /administrator/);
+      assert.doesNotMatch(setupFault.text, /cancelled/);
+
+      const junk = await answer('<b>x</b>');
+      assert.equal(junk.status, 502);
+      assert.match(junk.text, /\(unrecognised\)/);
+
+      const codes = logged.map((l) => JSON.parse(l) as { msg: string; error: string });
+      assert.deepEqual(
+        codes.map((c) => c.error),
+        ['access_denied', 'temporarily_unavailable', 'invalid_scope', 'unrecognised'],
+      );
+      assert.ok(codes.every((c) => c.msg === 'OIDC provider refused the sign-in'));
+      assert.ok(!logged.join('\n').includes('grace@'), 'error_description is never logged');
+    } finally {
+      console.error = quiet;
+    }
+  });
+
   it('refuses a token whose signature does not verify', async () => {
     const k = setup(VARS);
     const { at, stateCookie } = await startSignIn(k);

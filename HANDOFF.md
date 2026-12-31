@@ -42,6 +42,17 @@ defects below were found by reading each route's error answers and log lines.
    `test/mcp.test.ts`, "says no in the format of the route asked". Not proven: what each assistant shows of a
    JSON-RPC error that comes with HTTP 429.
 
+2. **Every refusal at the OpenID Connect provider read "cancelled" and was never logged (silent failure).** When the
+   provider sent the browser back with `error=...`, `/oidc/callback` always said "The sign-in was cancelled or refused"
+   and logged nothing, so a setup fault such as `invalid_scope` (a scope in `OIDC_SCOPES` the provider won't grant) or
+   `unauthorized_client` looked like the person's own choice, and the administrator had no line to find. Now
+   `access_denied` keeps that message (403); `temporarily_unavailable` and `server_error` get the "try again in a
+   minute" page (503, `Retry-After`); any other code gets a 502 that names the code and says to tell the
+   administrator. Each is logged as `OIDC provider refused the sign-in` with the code only; `error_description` is
+   never logged, because some providers put the person's email address in it. Test: `test/oidc.test.ts`, "tells a
+   refusal from a setup fault or an outage at the provider". Not proven against a real provider: the codes are
+   RFC 6749 §4.1.2.1's, and which ones a given provider sends for which mistake varies.
+
 Not fixed, and already failing on the default branch before this work: `npm run lint` stops at
 `scripts/unused-exports.ts`, which flags `MIN_RSA_BITS` and `decodeJson` in `src/jwt.ts` (exported, used only in
 that file). ESLint itself passes. Drop the two `export` keywords to make `npm run check` pass again.
