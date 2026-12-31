@@ -6,19 +6,21 @@
  */
 import { CONNECTION_TOOLS, EXAMPLE_TOOLS } from './examples.ts';
 import { iconProblem } from '../icons.ts';
+import { AUDIT_LABEL_MAX, MCP_NAME } from '../names.ts';
 import type { Tool } from './types.ts';
 import { schemaProblem } from './validate.ts';
 
 /** Every tool, in the order `tools/list` shows them (after filtering by `toolsFor`). */
 export const TOOLS: Tool[] = [...EXAMPLE_TOOLS, ...CONNECTION_TOOLS];
 
-/** MCP 2025-11-25 server/tools, "Tool Names": 1–128 characters, case-sensitive, from this set. */
-const TOOL_NAME = /^[A-Za-z0-9_.-]{1,128}$/;
 const HINTS = ['readOnlyHint', 'destructiveHint', 'idempotentHint', 'openWorldHint'];
 
 /** Why a tool can't be offered, or null if it can. Names are checked for uniqueness separately, below. */
 export function toolProblem(t: Tool): string | null {
-  if (!TOOL_NAME.test(t.name)) return `Tool name ${JSON.stringify(t.name)} isn't a valid MCP tool name`;
+  if (!MCP_NAME.test(t.name)) return `Tool name ${JSON.stringify(t.name)} isn't a valid MCP tool name`;
+  // The name is the audit trail's label, so it must fit the tool column: two names never share a record.
+  if (t.name.length > AUDIT_LABEL_MAX)
+    return `Tool name ${JSON.stringify(t.name)} is longer than ${AUDIT_LABEL_MAX} characters, the audit trail's limit`;
   const icon = iconProblem(t.icons);
   if (icon) return `Tool ${t.name}: ${icon}`;
   // MCP: an output schema describes structuredContent, which is always a JSON object.
