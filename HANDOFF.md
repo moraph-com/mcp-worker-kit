@@ -19,6 +19,14 @@ focus ring and contrast still hold. The defects below were found by measuring th
    sideways". Checked in Chromium at 320px with that address and with a 32px default font: the page is 320px wide.
    The test checks the style rule, not the rendered width.
 
+2. **Checkboxes stayed 13px when text was made larger (resize text).** Browsers draw a checkbox 13px square at any
+   font size. With a 32px default, the consent page's "Also allow it to take everyday actions…" box, the one choice
+   that grants write access, was a speck beside 32px text, and whether it was ticked was hard to see (WCAG 1.4.4).
+   Checkboxes are now `1.2em` square, so they grow with the text; at the default size that is about 19px. Test:
+   `test/index.test.ts`, "sizes checkboxes from the text, so they grow with a larger font setting". Checked in
+   Chromium at 320px and 1200px, light and dark, at 16px and 32px. The test checks the style rule, not the rendered
+   size; Safari and Firefox were not looked at.
+
 ## Accessibility pass on the shared HTML pages (December 2026)
 
 The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development

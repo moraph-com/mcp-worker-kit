@@ -83,6 +83,15 @@ describe('basic routes', () => {
     assert.match(style, /(^|\})code\{[^}]*overflow-wrap:break-word[^}]*\}/);
   });
 
+  it('sizes checkboxes from the text, so they grow with a larger font setting', async () => {
+    // Browsers draw a checkbox 13px square at any font size: with a 32px default the consent page's "Also allow it
+    // to…" box was a speck beside 32px text. Checkboxes are now sized in em, like the text they sit beside.
+    const style = /<style>([^<]*)<\/style>/.exec(await (await setup().call('/')).text())![1];
+    const rule = /input\[type=checkbox\]\{([^}]*)\}/.exec(style)?.[1] ?? '';
+    assert.match(rule, /(^|;)width:[\d.]+em(;|$)/);
+    assert.match(rule, /(^|;)height:[\d.]+em(;|$)/);
+  });
+
   it('sizes text from the browser’s default font size, so a larger setting makes every page larger', async () => {
     // With `body{font:16px…}` a browser set to a 24px default still showed 16px body text, while the `rem`-sized
     // heading and hints grew to 36px and 21px. No font size in the stylesheet may be in pixels.

@@ -300,10 +300,13 @@ export const json = (body: unknown, status = 200, extra: Record<string, string> 
 // no hyphen in it (`https://mcp.examplecompany.com/public`) has nowhere to wrap, so on a 320px phone it was cut off at
 // the edge and the page scrolled sideways (WCAG 1.4.10). `break-word` only breaks a word that would overflow its line,
 // and leaves a table's column widths alone, so tool names in the tables still scroll with their table.
+//
+// Checkboxes are sized in `em`. The browser draws them 13px square whatever the font size, so with a 32px default the
+// consent page's "Also allow it to…" box was a speck beside its label, and whether it was ticked was hard to see.
 const STYLE = `body{font:100%/1.5 system-ui,sans-serif;margin:0;background:#fafafa;color:#1a1a1a}main{max-width:36rem;margin:3rem auto;padding:0 1rem}
 h1{font-size:1.5rem;line-height:1.25}code{font:0.9em ui-monospace,monospace;background:#eee;padding:0.1em 0.3em;border-radius:3px;overflow-wrap:break-word}
 button,input[type=text]{font:inherit;padding:0.5rem 0.9rem;border-radius:6px;border:1px solid #888}button{background:#1a1a1a;color:#fff;cursor:pointer}
-button.ghost{background:transparent;color:inherit}.small{font-size:0.875rem;color:#555}table{border-collapse:collapse}td,th{padding:0.3rem 0.6rem;border-bottom:1px solid #ddd;text-align:left}
+button.ghost{background:transparent;color:inherit}input[type=checkbox]{width:1.2em;height:1.2em;margin:0 0.2em 0 0;vertical-align:-0.2em}.small{font-size:0.875rem;color:#555}table{border-collapse:collapse}td,th{padding:0.3rem 0.6rem;border-bottom:1px solid #ddd;text-align:left}
 .warn{border-left:4px solid #b45309;padding:0.25rem 0.75rem;background:#fef3c7}a{color:inherit}
 .table{overflow-x:auto;max-width:100%;position:relative}
 :focus-visible{outline:2px solid #1a1a1a;outline-offset:2px}
