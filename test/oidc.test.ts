@@ -498,6 +498,76 @@ describe('OpenID Connect sign-in', () => {
   });
 });
 
+describe('OpenID Connect refusals from the provider', () => {
+  /** Runs `fn` with console.error captured, and returns what it logged. */
+  async function logs(fn: () => Promise<void>) {
+    const original = console.error;
+    const lines: string[] = [];
+    console.error = (m: unknown) => void lines.push(String(m));
+    try {
+      await fn();
+    } finally {
+      console.error = original;
+    }
+    return lines;
+  }
+
+  it('blames a refusal on the person only when it is theirs, and logs the error code for the administrator', async () => {
+    const k = setup(VARS);
+    let res: Response | undefined;
+    const declined = await logs(async () => {
+      const { at, stateCookie } = await startSignIn(k);
+      res = await callback(k, at.searchParams.get('state')!, stateCookie, '&error=access_denied');
+    });
+    assert.equal(res!.status, 403);
+    assert.match(await res!.text(), /cancelled or refused/);
+    assert.deepEqual(
+      declined.map((l) => JSON.parse(l) as unknown),
+      [{ msg: 'OIDC provider refused the sign-in', error: 'access_denied' }],
+    );
+
+    const misconfigured = await logs(async () => {
+      const { at, stateCookie } = await startSignIn(k);
+      res = await callback(
+        k,
+        at.searchParams.get('state')!,
+        stateCookie,
+        '&error=invalid_scope&error_description=grace%40example.com%20may%20not',
+      );
+    });
+    assert.equal(res!.status, 502);
+    const text = await res!.text();
+    assert.match(text, /setup problem for the server.s administrator/);
+    assert.match(text, /invalid_scope/);
+    assert.doesNotMatch(misconfigured.join('\n'), /grace|may not/, 'the free-text description is never logged');
+    assert.match(misconfigured.join('\n'), /"error":"invalid_scope"/);
+  });
+
+  it('never echoes an error that is not an error code', async () => {
+    const k = setup(VARS);
+    let res: Response | undefined;
+    const lines = await logs(async () => {
+      const { at, stateCookie } = await startSignIn(k);
+      res = await callback(k, at.searchParams.get('state')!, stateCookie, `&error=${encodeURIComponent('<b>"x"</b>')}`);
+    });
+    assert.equal(res!.status, 502);
+    assert.doesNotMatch(await res!.text(), /<b>/);
+    assert.match(lines.join('\n'), /"error":"unrecognised"/);
+  });
+
+  it("logs the token endpoint's error code, not just its HTTP status", async () => {
+    const k = setup(VARS);
+    let res: Response | undefined;
+    const lines = await logs(async () => {
+      const { at, stateCookie } = await startSignIn(k);
+      sent = { ...sent, challenge: 'not-the-challenge' }; // the fake provider answers 400 invalid_grant
+      res = await callback(k, at.searchParams.get('state')!, stateCookie);
+    });
+    assert.equal(res!.status, 502);
+    assert.match(lines.join('\n'), /OIDC code exchange failed.*HTTP 400 \(invalid_grant\)/);
+  });
+});
+
 describe('OpenID Connect provider outages', () => {
   /** Wraps the fake provider so the URLs ending in `broken` fail as a network error would. */
   const failing = (...broken: string[]) => {

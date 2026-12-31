@@ -53,6 +53,9 @@ export async function getJson(url: string, init: RequestInit = {}): Promise<Reco
   return body;
 }
 
+/** Whether `s` looks like an OAuth error code: 1 to 64 printable ASCII characters, no quote or backslash (RFC 6749 §5.2). */
+export const isErrorCode = (s: string): boolean => /^[\x20\x21\x23-\x5b\x5d-\x7e]{1,64}$/.test(s);
+
 /** A per-isolate cache of one provider's key set. */
 interface KeySet {
   /**

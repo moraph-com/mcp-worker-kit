@@ -210,6 +210,14 @@ const allowListSet = (env: Env) =>
 const userId = async (issuer: string, sub: string) => `oidc:${(await sha256(issuer)).slice(0, 8)}:${sub}`;
 
 const callbackUrl = (url: URL) => `${url.origin}/oidc/callback`;
+/** Callback errors that are the person's to resolve: they said no, or must sign in or choose an account first. */
+const PERSON_ERRORS = new Set([
+  'access_denied',
+  'login_required',
+  'consent_required',
+  'interaction_required',
+  'account_selection_required',
+]);
 const failPage = (msg: string, status = 400) =>
   page('Can’t sign in', `<h1>Can’t sign in</h1><p>${esc(msg)}</p><p><a href="/">Back</a></p>`, status);
 const unavailable = () =>
@@ -365,14 +373,15 @@ export const oidcProvider: IdentityProvider = {
       // Every refusal used to read "cancelled or refused" and log nothing, so a setup mistake (a scope the provider
       // won't grant, a client it doesn't know) looked like the person's own choice, and the administrator never heard
       // of it. The code is logged (RFC 6749 §4.1.2.1 codes are plain ASCII), never error_description: some providers
-      // put the person's email address in it.
+      // put the person's email address in it. A refusal the person can resolve (PERSON_ERRORS, OpenID Connect Core
+      // §3.1.2.6) is theirs; an outage at the provider is retried; anything else is the server's setup.
       const code = /^[A-Za-z0-9_.-]{1,64}$/.test(refused) ? refused : 'unrecognised';
       console.error(JSON.stringify({ msg: 'OIDC provider refused the sign-in', error: code }));
-      if (code === 'access_denied')
+      if (PERSON_ERRORS.has(code))
         return failPage('The sign-in was cancelled or refused at your organisation’s sign-in page.', 403);
       if (code === 'temporarily_unavailable' || code === 'server_error') return unavailable();
       return failPage(
-        `Your organisation’s sign-in page refused this server’s request (${code}), so trying again won’t help. Tell this server’s administrator: the sign-in setup needs fixing.`,
+        `Your organisation’s sign-in page refused this server’s request (${code}), so trying again won’t help. This is a setup problem for the server’s administrator, not something you did.`,
         502,
       );
     }

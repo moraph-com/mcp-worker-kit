@@ -175,21 +175,36 @@ export async function verifyAccessJwt(
   env: Env,
   now = Date.now(),
 ): Promise<Record<string, unknown> | null> {
+  const r = await checkAccessJwt(token, env, now);
+  return 'claims' in r ? r.claims : null;
+}
+
+/**
+ * {@link verifyAccessJwt}, saying which check refused the token. The reason names a check and a setting, never
+ * anything from the token, so it can be logged.
+ */
+async function checkAccessJwt(
+  token: string,
+  env: Env,
+  now: number,
+): Promise<{ claims: Record<string, unknown> } | { refused: string }> {
   const domain = String(env.ACCESS_TEAM_DOMAIN || '')
     .replace(/^https:\/\//, '')
     .replace(/\/+$/, '');
-  if (!domain || !env.ACCESS_AUD) return null;
+  if (!domain || !env.ACCESS_AUD) return { refused: 'ACCESS_TEAM_DOMAIN or ACCESS_AUD is not set' };
   const claims = await verifyRs256(
     token,
     (kid) => (kid === undefined ? Promise.resolve(null) : accessKey(domain, kid)),
     now,
   );
-  if (!claims) return null;
+  if (!claims) return { refused: "the signature, key or expiry: not signed by the team's current keys, or expired" };
   const aud: unknown[] = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (!aud.includes(env.ACCESS_AUD)) return null;
-  if (claims.iss !== `https://${domain}`) return null;
-  if (typeof claims.sub !== 'string' || !claims.sub) return null;
-  return claims;
+  if (!aud.includes(env.ACCESS_AUD))
+    return { refused: 'aud: the token is for another Access application than ACCESS_AUD' };
+  if (claims.iss !== `https://${domain}`)
+    return { refused: 'iss: the token is from another team than ACCESS_TEAM_DOMAIN' };
+  if (typeof claims.sub !== 'string' || !claims.sub) return { refused: 'sub: the token names nobody' };
+  return { claims };
 }
 
 /**
@@ -203,8 +218,14 @@ export const accessProvider: IdentityProvider = {
     // the Worker by another route on the same host.
     const token = request.headers.get('cf-access-jwt-assertion') || parseCookies(request).CF_Authorization;
     if (!token) return null;
-    const c = await verifyAccessJwt(token, env);
-    if (!c) return null;
+    // A token that Access sent and this server refuses is a setup problem (ACCESS_AUD copied from another application,
+    // the wrong team domain), not someone who isn't signed in. It used to be treated as the latter, with nothing logged.
+    const r = await checkAccessJwt(token, env, Date.now());
+    if (!('claims' in r)) {
+      console.error(JSON.stringify({ msg: 'Cloudflare Access sign-in refused', check: r.refused }));
+      return null;
+    }
+    const c = r.claims;
     const sub = c.sub as string; // verifyAccessJwt guarantees a non-empty string
     // Lower-cased only when plain ASCII: lower-casing the Kelvin sign (U+212A) would turn it into `k`, and the stored
     // email is what later role checks read.
@@ -268,13 +289,14 @@ const devProvider: IdentityProvider = {
       return new Response(null, { status: 302, headers: { location: '/', 'set-cookie': clearDevCookie } });
     }
     if (request.method === 'POST') {
-      if (!sameOrigin(request)) return page('Sign in', '<h1>That sign-in didn’t come from this page</h1>', 403);
+      // Errors are titled as errors: the title is the first thing a screen reader says (WCAG 2.4.2).
+      if (!sameOrigin(request)) return page('Can’t sign in', '<h1>That sign-in didn’t come from this page</h1>', 403);
       const f = await readUrlEncoded(request, MAX_FORM);
-      if (!f) return page('Sign in', '<h1>That form was too large</h1>', 413);
+      if (!f) return page('Can’t sign in', '<h1>That form was too large</h1>', 413);
       const name = clean(f.get('name'), 60);
       if (!/[\p{L}\p{N}]/u.test(name))
         return page(
-          'Sign in',
+          'Can’t sign in',
           `<h1>Enter a name</h1><p>It needs at least one letter or digit.</p><p><a href="/dev/login?next=${esc(encodeURIComponent(next))}">Back</a></p>`,
           400,
         );
