@@ -28,6 +28,20 @@ The defects below were found otherwise.
    went looking for a credentials problem. It now answers 400 `invalid_request`, with the same message as
    `/oauth/token`, and revokes nothing. Test: `test/oauth.test.ts`, "says a body it can’t read is a bad request".
 
+## Fault hunt (December 2026, second pass)
+
+The first pass's fuzzing was repeated against what changed since; again no 500 and no logged unhandled error. The
+defects below were found by reading each route's error answers and log lines.
+
+1. **Rate-limited requests were answered in the wrong format (an error the person couldn't read).** With the
+   optional `RATE_LIMITER` binding, a refused request got OAuth's error JSON on every route: a person signing in at
+   `/oauth/authorize` or `/oidc/login` saw a page of raw JSON, and an MCP client on `/mcp` or `/public` got a body
+   that isn't JSON-RPC. The 429 now comes in the route's own format, as the 500 from an unhandled error already did
+   (both use `inRouteFormat` in `src/index.ts`): JSON-RPC with CORS on the MCP endpoints, OAuth JSON on the token,
+   register and revoke endpoints, and an HTML page on the browser routes, each with `Retry-After: 60`. Test:
+   `test/mcp.test.ts`, "says no in the format of the route asked". Not proven: what each assistant shows of a
+   JSON-RPC error that comes with HTTP 429.
+
 Not fixed, and already failing on the default branch before this work: `npm run lint` stops at
 `scripts/unused-exports.ts`, which flags `MIN_RSA_BITS` and `decodeJson` in `src/jwt.ts` (exported, used only in
 that file). ESLint itself passes. Drop the two `export` keywords to make `npm run check` pass again.
