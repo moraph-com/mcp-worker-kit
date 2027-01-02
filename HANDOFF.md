@@ -2,31 +2,7 @@
 
 Notes for whoever picks this up next: defects found and fixed, and what each fix does not prove.
 
-## Accessibility pass on the shared HTML pages (December 2026)
-
-The pages all share `page()` and its stylesheet in `src/util.ts`. Each page (info, connections, consent, development
-sign-in, error) was rendered from the test harness and checked in Chromium at 320px and 1200px, light and dark: axe-core
-(WCAG 2.0–2.2 A/AA and best practice) found nothing, every control has a label, and every text colour is at least
-4.5:1. The defects below were found by tabbing through each page and reading its title.
-
-1. **Keyboard focus could not be seen in dark mode (focus, contrast).** The pages left the focus ring to the browser.
-   Chromium's is near-black (#101010), about 1:1 against the dark page (#151515), so in dark mode a keyboard user
-   could not tell which button or link had focus (WCAG 2.4.7, 1.4.11). The stylesheet now sets `:focus-visible` to a
-   2px ring in the text colour of each scheme, offset by 2px so it never sits on a button's own fill: 17:1 in light
-   mode, 16:1 in dark. Test: `test/index.test.ts`, "the keyboard focus ring stands out from the page in light and in
-   dark mode", which reads the served stylesheet and computes both ratios. Checked by tabbing in Chromium, light and
-   dark; other browsers' rings were not looked at, but this rule replaces them.
-
-2. **Errors and results had the title of the page that works (labels).** The title is the first thing a screen reader
-   says on a new page. The development sign-in's three errors were titled "Sign in", the connections page's errors
-   "Your connections", and so was the page after Disconnect. Its result sits in a `role="status"`, which is not
-   announced when it is already there on load. So a failure or a disconnect opened as the plain page (WCAG 2.4.2,
-   4.1.3). The errors are now titled "Can’t sign in" and "Can’t show your connections", and after a disconnect the
-   title is "Disconnected – Your connections" or "Already ended – Your connections". Test:
-   `test/connections.test.ts`, "titles each result and error page by what happened". Not checked with a real screen
-   reader.
-
-## Accessibility pass on the shared page styles, text size (December 2026)
+## Accessibility pass on the shared page styles (December 2026)
 
 Every HTML page (info, development sign-in, consent, connections, errors) is built by `page()` in `src/util.ts` with
 one shared stylesheet, so that is where these were found and fixed. Each page was first run through axe-core
