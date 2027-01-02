@@ -38,6 +38,8 @@ let badSignature = false;
 let tokenRequest: { auth: string | null; form: URLSearchParams } | null = null;
 /** nonce and code_challenge from the last authorization redirect, as the provider would remember them. */
 let sent: { nonce: string; challenge: string } = { nonce: '', challenge: '' };
+/** Make the token endpoint answer with this status and JSON body instead of tokens. */
+let tokenFails: { status: number; body: unknown } | null = null;
 
 async function sign(claims: Record<string, unknown>) {
   const enc = (o: unknown) => b64url(new TextEncoder().encode(JSON.stringify(o)));
@@ -63,6 +65,7 @@ beforeEach(() => {
   keyExtra = {};
   badSignature = false;
   tokenRequest = null;
+  tokenFails = null;
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
     if (url === `${ISSUER}/.well-known/openid-configuration`)
@@ -76,6 +79,7 @@ beforeEach(() => {
     if (url === `${ISSUER}/token`) {
       const form = new URLSearchParams(String(init?.body));
       tokenRequest = { auth: new Headers(init?.headers).get('authorization'), form };
+      if (tokenFails) return Response.json(tokenFails.body, { status: tokenFails.status });
       // The provider checks PKCE, as a real one does.
       const digest = b64url(
         await crypto.subtle.digest('SHA-256', new TextEncoder().encode(form.get('code_verifier') ?? '')),
@@ -231,6 +235,92 @@ describe('OpenID Connect sign-in', () => {
       assert.equal(cookieOf(back, '__Host-kit_oidc'), undefined);
       assert.equal(k.rows('SELECT * FROM oidc_sessions').length, 0);
     });
+
+  it('tells a refusal from a setup fault or an outage at the provider, and logs only the code', async () => {
+    const quiet = console.error;
+    const logged: string[] = [];
+    console.error = (m: string) => void logged.push(String(m));
+    try {
+      const answer = async (error: string) => {
+        const k = setup(VARS);
+        const { at, stateCookie } = await startSignIn(k);
+        const res = await k.call(
+          `/oidc/callback?state=${at.searchParams.get('state')}&error=${encodeURIComponent(error)}&error_description=${encodeURIComponent('User grace@example.com is not assigned')}`,
+          { headers: { cookie: stateCookie } },
+        );
+        assert.equal(tokenRequest, null, 'no code is exchanged');
+        assert.equal(cookieOf(res, '__Host-kit_oidc'), undefined);
+        return { status: res.status, retry: res.headers.get('retry-after'), text: await res.text() };
+      };
+      const declined = await answer('access_denied');
+      assert.equal(declined.status, 403);
+      assert.match(declined.text, /cancelled or refused/);
+
+      const down = await answer('temporarily_unavailable');
+      assert.equal(down.status, 503);
+      assert.equal(down.retry, '60');
+      assert.match(down.text, /Try again in a minute/);
+
+      const setupFault = await answer('invalid_scope');
+      assert.equal(setupFault.status, 502);
+      assert.match(setupFault.text, /\(invalid_scope\)/);
+      assert.match(setupFault.text, /administrator/);
+      assert.doesNotMatch(setupFault.text, /cancelled/);
+
+      const junk = await answer('<b>x</b>');
+      assert.equal(junk.status, 502);
+      assert.match(junk.text, /\(unrecognised\)/);
+
+      const codes = logged.map((l) => JSON.parse(l) as { msg: string; error: string });
+      assert.deepEqual(
+        codes.map((c) => c.error),
+        ['access_denied', 'temporarily_unavailable', 'invalid_scope', 'unrecognised'],
+      );
+      assert.ok(codes.every((c) => c.msg === 'OIDC provider refused the sign-in'));
+      assert.ok(!logged.join('\n').includes('grace@'), 'error_description is never logged');
+    } finally {
+      console.error = quiet;
+    }
+  });
+
+  it('says a refused client secret needs the administrator, not another try, and logs the code', async () => {
+    const quiet = console.error;
+    const logged: string[] = [];
+    console.error = (m: string) => void logged.push(String(m));
+    try {
+      const exchange = async (status: number, body: unknown) => {
+        const k = setup(VARS);
+        const { at, stateCookie } = await startSignIn(k);
+        tokenFails = { status, body };
+        const res = await callback(k, at.searchParams.get('state')!, stateCookie);
+        assert.equal(cookieOf(res, '__Host-kit_oidc'), undefined);
+        return { status: res.status, text: await res.text() };
+      };
+      const secret = await exchange(401, { error: 'invalid_client', error_description: 'grace@example.com' });
+      assert.equal(secret.status, 502);
+      assert.match(secret.text, /administrator/);
+      assert.doesNotMatch(secret.text, /try again\./);
+      const unknown = await exchange(400, { error: 'unauthorized_client' });
+      assert.match(unknown.text, /administrator/);
+      // A code that is used up or expired is this sign-in's problem: starting again does help.
+      const used = await exchange(400, { error: 'invalid_grant' });
+      assert.equal(used.status, 502);
+      assert.match(used.text, /Go back to your assistant and try again\./);
+      assert.doesNotMatch(used.text, /administrator/);
+
+      assert.deepEqual(
+        logged.map((l) => (JSON.parse(l) as { err: string }).err),
+        [
+          'Error: /token: HTTP 401 (invalid_client)',
+          'Error: /token: HTTP 400 (unauthorized_client)',
+          'Error: /token: HTTP 400 (invalid_grant)',
+        ],
+      );
+      assert.ok(!logged.join('\n').includes('grace@'), 'error_description is never logged');
+    } finally {
+      console.error = quiet;
+    }
+  });
 
   it('refuses a token whose signature does not verify', async () => {
     const k = setup(VARS);
@@ -474,7 +564,7 @@ describe('OpenID Connect refusals from the provider', () => {
       res = await callback(k, at.searchParams.get('state')!, stateCookie);
     });
     assert.equal(res!.status, 502);
-    assert.match(lines.join('\n'), /OIDC code exchange failed.*HTTP 400 invalid_grant/);
+    assert.match(lines.join('\n'), /OIDC code exchange failed.*HTTP 400 \(invalid_grant\)/);
   });
 });
 

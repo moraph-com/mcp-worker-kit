@@ -94,6 +94,15 @@ describe('Cloudflare Access sign-in', () => {
     assert.match(String(logged.mock.calls[0].arguments[0]), /over 65536 bytes/);
   });
 
+  // A provider's key set with junk entries beside the real key: the junk is skipped, the real key still works.
+  it('Access skips key set entries that are not objects', async () => {
+    extraKeys = [null, 5, 'k1', []] as unknown as JsonWebKey[];
+    respond = () => new Response(JSON.stringify({ keys: [...extraKeys, { ...jwk, kid: 'k1' }] }));
+    assert.equal((await verifyAccessJwt(await sign(good()), env))?.sub, 'user-1');
+    // An unknown kid looks through the same list again, and is refused rather than crashing.
+    assert.equal(await verifyAccessJwt(await sign(good(), 'k2'), env), null);
+  });
+
   // A redirect could send the key fetch somewhere else: it is an error, never followed.
   it("Access doesn't follow a redirect for its key set", async (t) => {
     t.mock.method(console, 'error', () => {});

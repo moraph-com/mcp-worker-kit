@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ORIGIN, connect, mcp, post, setup, toolNames } from './helpers.ts';
+import { ORIGIN, connect, form, mcp, post, setup, toolNames } from './helpers.ts';
 import { TOOLS } from '../src/tools/index.ts';
 import type { Tool } from '../src/tools/types.ts';
 
@@ -671,6 +671,30 @@ describe('optional rate limiter', () => {
     assert.equal((await mcp(k, '/mcp', 'ping')).status, 401, 'no token: refused before the limiter');
     assert.deepEqual(seen, []);
     assert.ok(gb);
+  });
+
+  it('says no in the format of the route asked: JSON-RPC, OAuth JSON, or a page for a browser', async () => {
+    const k = setup({ DEV_LOGIN: '1', RATE_LIMITER: { limit: async () => ({ success: false }) } });
+    const rpc = await post(k, { jsonrpc: '2.0', id: 1, method: 'ping' });
+    assert.equal(rpc.status, 429);
+    assert.equal(rpc.headers.get('retry-after'), '60');
+    assert.equal(rpc.headers.get('access-control-allow-origin'), '*');
+    const body = (await rpc.json()) as { jsonrpc: string; id: null; error: { code: number; message: string } };
+    assert.equal(body.jsonrpc, '2.0', 'an MCP client gets JSON-RPC it can read');
+    assert.equal(body.id, null);
+    assert.match(body.error.message, /Too many requests/);
+
+    const tokenRes = await k.call('/oauth/token', form({ grant_type: 'refresh_token' }));
+    assert.equal(tokenRes.status, 429);
+    assert.equal(((await tokenRes.json()) as { error: string }).error, 'rate_limited');
+
+    for (const path of ['/oauth/authorize?client_id=x', '/oidc/login?next=/']) {
+      const res = await k.call(path);
+      assert.equal(res.status, 429, path);
+      assert.equal(res.headers.get('retry-after'), '60', path);
+      assert.match(res.headers.get('content-type') || '', /^text\/html/, `${path}: a person's browser gets a page`);
+      assert.match(await res.text(), /<h1>Too many requests<\/h1><p>Too many requests\. Try again in a minute\.<\/p>/);
+    }
   });
 });
 

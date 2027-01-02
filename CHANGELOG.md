@@ -38,6 +38,8 @@ and versions follow [Semantic Versioning](https://semver.org/).
   Reflow). Each table now scrolls in its own labelled region, which can be focused to scroll it from the keyboard.
 - Tool names over 64 characters are refused at startup instead of being cut short in the audit trail. Tools, prompts
   and resources share one name rule (`src/names.ts`), with the audit trail's 64-character limit beside it.
+- A sign-in provider's key set with an entry that isn't an object (a `null`, a number) no longer makes every sign-in
+  fail with a generic error: such entries are skipped.
 
 ## [0.7.0] - 2026-12-20
 

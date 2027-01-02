@@ -40,7 +40,7 @@ import {
 import type { Env } from './env.ts';
 import { verifyRs256, type Jwk } from './jwt.ts';
 import { IdentityUnavailableError, type IdentityProvider } from './identity.ts';
-import { getJson, isErrorCode, keySet } from './keyset.ts';
+import { getJson, keySet, ProviderHttpError } from './keyset.ts';
 import { CONNECTIONS_PATH, hasPendingRequest } from './oauth.ts';
 import {
   adminRoles,
@@ -370,16 +370,18 @@ export const oidcProvider: IdentityProvider = {
       return failPage('This sign-in has expired or was already used. Go back to your assistant and try again.');
     const refused = url.searchParams.get('error');
     if (refused !== null) {
-      // The provider's error code (OpenID Connect Core §3.1.2.6) is logged, never its free-text description. A
-      // refusal by the person, or one they can fix by signing in, is theirs; anything else (invalid_scope,
-      // unauthorized_client, server_error) is the server's setup or the provider, and used to be blamed on the person
-      // with nothing in the logs for the administrator to go on.
-      const code = isErrorCode(refused) ? refused : 'unrecognised';
+      // Every refusal used to read "cancelled or refused" and log nothing, so a setup mistake (a scope the provider
+      // won't grant, a client it doesn't know) looked like the person's own choice, and the administrator never heard
+      // of it. The code is logged (RFC 6749 §4.1.2.1 codes are plain ASCII), never error_description: some providers
+      // put the person's email address in it. A refusal the person can resolve (PERSON_ERRORS, OpenID Connect Core
+      // §3.1.2.6) is theirs; an outage at the provider is retried; anything else is the server's setup.
+      const code = /^[A-Za-z0-9_.-]{1,64}$/.test(refused) ? refused : 'unrecognised';
       console.error(JSON.stringify({ msg: 'OIDC provider refused the sign-in', error: code }));
       if (PERSON_ERRORS.has(code))
         return failPage('The sign-in was cancelled or refused at your organisation’s sign-in page.', 403);
+      if (code === 'temporarily_unavailable' || code === 'server_error') return unavailable();
       return failPage(
-        `Your organisation’s sign-in page refused this server’s request (${code}). This is a setup problem for the server’s administrator, not something you did.`,
+        `Your organisation’s sign-in page refused this server’s request (${code}), so trying again won’t help. This is a setup problem for the server’s administrator, not something you did.`,
         502,
       );
     }
@@ -407,6 +409,16 @@ export const oidcProvider: IdentityProvider = {
       tokens = await getJson(doc.token_endpoint, { method: 'POST', headers, body: form.toString() });
     } catch (e) {
       console.error(JSON.stringify({ msg: 'OIDC code exchange failed', err: String(e) }));
+      // The provider doesn't know this server as a client, or refused its secret (a wrong OIDC_CLIENT_ID or
+      // OIDC_CLIENT_SECRET): every sign-in fails the same way, so "try again" would only send the person round again.
+      if (
+        e instanceof ProviderHttpError &&
+        (e.status === 401 || e.code === 'invalid_client' || e.code === 'unauthorized_client')
+      )
+        return failPage(
+          'Your organisation’s sign-in didn’t accept this server’s credentials, so trying again won’t help. Tell this server’s administrator: the sign-in setup needs fixing.',
+          502,
+        );
       return failPage(
         'Your organisation’s sign-in didn’t accept this sign-in. Go back to your assistant and try again.',
         502,
