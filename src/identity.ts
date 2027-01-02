@@ -289,13 +289,14 @@ const devProvider: IdentityProvider = {
       return new Response(null, { status: 302, headers: { location: '/', 'set-cookie': clearDevCookie } });
     }
     if (request.method === 'POST') {
-      if (!sameOrigin(request)) return page('Sign in', '<h1>That sign-in didn’t come from this page</h1>', 403);
+      // Errors are titled as errors: the title is the first thing a screen reader says (WCAG 2.4.2).
+      if (!sameOrigin(request)) return page('Can’t sign in', '<h1>That sign-in didn’t come from this page</h1>', 403);
       const f = await readUrlEncoded(request, MAX_FORM);
-      if (!f) return page('Sign in', '<h1>That form was too large</h1>', 413);
+      if (!f) return page('Can’t sign in', '<h1>That form was too large</h1>', 413);
       const name = clean(f.get('name'), 60);
       if (!/[\p{L}\p{N}]/u.test(name))
         return page(
-          'Sign in',
+          'Can’t sign in',
           `<h1>Enter a name</h1><p>It needs at least one letter or digit.</p><p><a href="/dev/login?next=${esc(encodeURIComponent(next))}">Back</a></p>`,
           400,
         );
